@@ -7,6 +7,7 @@ const {
   VALID_COLLECTION_STATUSES,
   SCHEDULABLE_STATUSES,
   RECORDABLE_STATUSES,
+  RECYCLING_STATUSES,
   getCollectionsCollection,
   escapeRegex,
   validateScheduleInput,
@@ -447,6 +448,7 @@ router.patch(
           ...item,
           actualWeightKg,
           finalAmount,
+          processingStatus: item.processingStatus || RECYCLING_STATUSES.PENDING,
         };
       });
 

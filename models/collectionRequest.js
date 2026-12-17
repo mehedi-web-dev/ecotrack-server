@@ -41,6 +41,18 @@ const PAYMENT_STATUSES = Object.freeze({
 
 const VALID_PAYMENT_STATUSES = new Set(Object.values(PAYMENT_STATUSES));
 
+const RECYCLING_STATUSES = Object.freeze({
+  PENDING: 'PENDING',
+  PROCESSED: 'PROCESSED',
+});
+
+const VALID_RECYCLING_STATUSES = new Set(Object.values(RECYCLING_STATUSES));
+
+const RECYCLING_ELIGIBLE_STATUSES = new Set([
+  COLLECTION_STATUSES.COLLECTED,
+  COLLECTION_STATUSES.COMPLETED,
+]);
+
 let indexEnsured = false;
 
 async function getCollectionsCollection() {
@@ -291,6 +303,74 @@ function validateRecordCollectionInput(body) {
   };
 }
 
+/**
+ * Validates payload for updating recycling processing status on collected waste items.
+ */
+function validateRecyclingUpdateInput(body) {
+  const errors = [];
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { errors: ['Request body must be a JSON object'], data: null };
+  }
+
+  if (!Array.isArray(body.items) || body.items.length === 0) {
+    errors.push('items is required and must be a non-empty array');
+  }
+
+  const seenIds = new Set();
+  const normalizedItems = [];
+
+  if (Array.isArray(body.items)) {
+    body.items.forEach((item, index) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        errors.push(`items[${index}] must be an object`);
+        return;
+      }
+
+      const rawId = item.categoryId !== undefined ? item.categoryId : item.itemId;
+      if (!isValidObjectId(rawId)) {
+        errors.push(`items[${index}].categoryId must be a valid ID`);
+        return;
+      }
+
+      if (seenIds.has(rawId)) {
+        errors.push(`items[${index}].categoryId is duplicated`);
+        return;
+      }
+      seenIds.add(rawId);
+
+      const rawStatus =
+        item.processingStatus !== undefined ? item.processingStatus : item.status;
+      const processingStatus =
+        typeof rawStatus === 'string' ? rawStatus.trim().toUpperCase() : '';
+      if (!VALID_RECYCLING_STATUSES.has(processingStatus)) {
+        errors.push(`items[${index}].processingStatus must be PENDING or PROCESSED`);
+        return;
+      }
+
+      let processingNotes = '';
+      if (item.processingNotes !== undefined) {
+        if (typeof item.processingNotes !== 'string') {
+          errors.push(`items[${index}].processingNotes must be a string`);
+          return;
+        }
+        processingNotes = item.processingNotes.trim();
+      }
+
+      normalizedItems.push({
+        categoryId: rawId,
+        processingStatus,
+        processingNotes,
+      });
+    });
+  }
+
+  if (errors.length > 0) {
+    return { errors, data: null };
+  }
+
+  return { errors: [], data: { items: normalizedItems } };
+}
+
 module.exports = {
   COLLECTION_STATUSES,
   VALID_COLLECTION_STATUSES,
@@ -299,11 +379,15 @@ module.exports = {
   RECORDABLE_STATUSES,
   PAYMENT_STATUSES,
   VALID_PAYMENT_STATUSES,
+  RECYCLING_STATUSES,
+  VALID_RECYCLING_STATUSES,
+  RECYCLING_ELIGIBLE_STATUSES,
   getCollectionsCollection,
   generateRequestNumber,
   validateCreateCollectionInput,
   validateScheduleInput,
   validateRecordCollectionInput,
+  validateRecyclingUpdateInput,
   escapeRegex,
   ObjectId,
 };

@@ -12,6 +12,8 @@ const operatorCollectionRoutes = require('./routes/operatorCollections');
 const adminCollectionRoutes = require('./routes/adminCollections');
 const adminOperatorRoutes = require('./routes/adminOperators');
 const adminDashboardRoutes = require('./routes/adminDashboard');
+const operatorRecyclingRoutes = require('./routes/operatorRecycling');
+const adminRecyclingRoutes = require('./routes/adminRecycling');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -43,6 +45,8 @@ async function startServer() {
     app.use('/api/admin/collections', adminCollectionRoutes);
     app.use('/api/admin/operators', adminOperatorRoutes);
     app.use('/api/admin/dashboard', adminDashboardRoutes);
+    app.use('/api/operator/recycling', operatorRecyclingRoutes);
+    app.use('/api/admin/recycling', adminRecyclingRoutes);
 
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
