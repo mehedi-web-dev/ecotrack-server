@@ -23,6 +23,17 @@ const CANCELLABLE_STATUSES = new Set([
   COLLECTION_STATUSES.SCHEDULED,
 ]);
 
+const SCHEDULABLE_STATUSES = new Set([
+  COLLECTION_STATUSES.APPROVED,
+  COLLECTION_STATUSES.ASSIGNED,
+  COLLECTION_STATUSES.SCHEDULED,
+]);
+
+const RECORDABLE_STATUSES = new Set([
+  COLLECTION_STATUSES.ASSIGNED,
+  COLLECTION_STATUSES.SCHEDULED,
+]);
+
 const PAYMENT_STATUSES = Object.freeze({
   UNPAID: 'UNPAID',
   PAID: 'PAID',
@@ -149,15 +160,150 @@ function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * Validates payload for scheduling an operator pickup.
+ */
+function validateScheduleInput(body) {
+  const errors = [];
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { errors: ['Request body must be a JSON object'], data: null };
+  }
+
+  const dateRaw = typeof body.scheduledDate === 'string' ? body.scheduledDate.trim() : '';
+  const parsedDate = dateRaw ? new Date(dateRaw) : null;
+  if (!dateRaw || !parsedDate || Number.isNaN(parsedDate.getTime())) {
+    errors.push('scheduledDate is required and must be a valid date');
+  }
+
+  const rawTimeSlot =
+    body.scheduledTimeSlot !== undefined ? body.scheduledTimeSlot : body.timeSlot;
+  const scheduledTimeSlot = typeof rawTimeSlot === 'string' ? rawTimeSlot.trim() : '';
+  if (!scheduledTimeSlot) {
+    errors.push('scheduledTimeSlot is required and must be a non-empty string');
+  }
+
+  let scheduleNotes = '';
+  if (body.scheduleNotes !== undefined) {
+    if (typeof body.scheduleNotes !== 'string') {
+      errors.push('scheduleNotes must be a string');
+    } else {
+      scheduleNotes = body.scheduleNotes.trim();
+    }
+  }
+
+  if (errors.length > 0) {
+    return { errors, data: null };
+  }
+
+  return {
+    errors: [],
+    data: {
+      scheduledDate: parsedDate,
+      scheduledTimeSlot,
+      scheduleNotes,
+    },
+  };
+}
+
+/**
+ * Validates payload for recording actual collected weights and notes/proof.
+ */
+function validateRecordCollectionInput(body) {
+  const errors = [];
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { errors: ['Request body must be a JSON object'], data: null };
+  }
+
+  if (!Array.isArray(body.items) || body.items.length === 0) {
+    errors.push('items is required and must be a non-empty array');
+  }
+
+  const seenCategoryIds = new Set();
+  const normalizedItems = [];
+
+  if (Array.isArray(body.items)) {
+    body.items.forEach((item, index) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        errors.push(`items[${index}] must be an object`);
+        return;
+      }
+
+      if (!isValidObjectId(item.categoryId)) {
+        errors.push(`items[${index}].categoryId must be a valid ID`);
+        return;
+      }
+
+      if (seenCategoryIds.has(item.categoryId)) {
+        errors.push(`items[${index}].categoryId is duplicated`);
+        return;
+      }
+      seenCategoryIds.add(item.categoryId);
+
+      const weight = item.actualWeightKg;
+      if (typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0) {
+        errors.push(`items[${index}].actualWeightKg must be a non-negative number`);
+        return;
+      }
+
+      normalizedItems.push({
+        categoryId: item.categoryId,
+        actualWeightKg: Number(weight.toFixed(2)),
+      });
+    });
+  }
+
+  let collectionNotes = '';
+  if (body.collectionNotes !== undefined) {
+    if (typeof body.collectionNotes !== 'string') {
+      errors.push('collectionNotes must be a string');
+    } else {
+      collectionNotes = body.collectionNotes.trim();
+    }
+  }
+
+  let proofUrl = '';
+  if (body.proofUrl !== undefined) {
+    if (typeof body.proofUrl !== 'string' || !body.proofUrl.trim()) {
+      errors.push('proofUrl must be a non-empty string');
+    } else {
+      proofUrl = body.proofUrl.trim();
+    }
+  }
+
+  if (errors.length === 0) {
+    const totalWeight = normalizedItems.reduce((sum, item) => sum + item.actualWeightKg, 0);
+    if (totalWeight <= 0) {
+      errors.push('Total actual collected weight must be greater than 0');
+    }
+  }
+
+  if (errors.length > 0) {
+    return { errors, data: null };
+  }
+
+  return {
+    errors: [],
+    data: {
+      items: normalizedItems,
+      collectionNotes,
+      proofUrl,
+    },
+  };
+}
+
 module.exports = {
   COLLECTION_STATUSES,
   VALID_COLLECTION_STATUSES,
   CANCELLABLE_STATUSES,
+  SCHEDULABLE_STATUSES,
+  RECORDABLE_STATUSES,
   PAYMENT_STATUSES,
   VALID_PAYMENT_STATUSES,
   getCollectionsCollection,
   generateRequestNumber,
   validateCreateCollectionInput,
+  validateScheduleInput,
+  validateRecordCollectionInput,
   escapeRegex,
   ObjectId,
 };

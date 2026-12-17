@@ -5,8 +5,12 @@ const { isValidObjectId } = require('../models/wasteCategory');
 const {
   COLLECTION_STATUSES,
   VALID_COLLECTION_STATUSES,
+  SCHEDULABLE_STATUSES,
+  RECORDABLE_STATUSES,
   getCollectionsCollection,
   escapeRegex,
+  validateScheduleInput,
+  validateRecordCollectionInput,
 } = require('../models/collectionRequest');
 
 const router = express.Router();
@@ -296,6 +300,196 @@ router.get(
       return res.status(200).json({ collection });
     } catch (error) {
       return res.status(500).json({ error: 'Failed to fetch collection request details' });
+    }
+  }
+);
+
+// Operator / Admin: schedule pickup date and time slot
+router.patch(
+  '/:id/schedule',
+  requireAuth,
+  requireRole(ROLES.OPERATOR, ROLES.ADMIN),
+  async (req, res) => {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ error: 'Invalid collection request ID' });
+    }
+
+    const { errors, data } = validateScheduleInput(req.body);
+    if (errors.length > 0) {
+      return res.status(400).json({ error: 'Validation failed', details: errors });
+    }
+
+    try {
+      const collectionsCol = await getCollectionsCollection();
+      const scope = buildAccessScope(req.user);
+      const objectId = new ObjectId(id);
+
+      const existing = await collectionsCol.findOne({ ...scope, _id: objectId });
+      if (!existing) {
+        return res.status(404).json({ error: 'Collection request not found' });
+      }
+
+      if (!SCHEDULABLE_STATUSES.has(existing.status)) {
+        return res.status(400).json({
+          error: `Cannot schedule collection request in ${existing.status} status`,
+        });
+      }
+
+      const now = new Date();
+      const updateFields = {
+        status: COLLECTION_STATUSES.SCHEDULED,
+        scheduledDate: data.scheduledDate,
+        scheduledTimeSlot: data.scheduledTimeSlot,
+        scheduledAt: now,
+        updatedAt: now,
+      };
+      if (data.scheduleNotes) {
+        updateFields.scheduleNotes = data.scheduleNotes;
+      }
+
+      const updated = await collectionsCol.findOneAndUpdate(
+        {
+          ...scope,
+          _id: objectId,
+          status: { $in: Array.from(SCHEDULABLE_STATUSES) },
+        },
+        { $set: updateFields },
+        { returnDocument: 'after' }
+      );
+
+      if (!updated) {
+        return res.status(400).json({ error: 'Collection request can no longer be scheduled' });
+      }
+
+      return res.status(200).json({
+        message: 'Pickup scheduled',
+        collection: updated,
+      });
+    } catch (error) {
+      return res.status(500).json({ error: 'Failed to schedule pickup' });
+    }
+  }
+);
+
+// Operator / Admin: record actual collected weights and calculate final fee on backend
+router.patch(
+  '/:id/record',
+  requireAuth,
+  requireRole(ROLES.OPERATOR, ROLES.ADMIN),
+  async (req, res) => {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ error: 'Invalid collection request ID' });
+    }
+
+    const { errors, data } = validateRecordCollectionInput(req.body);
+    if (errors.length > 0) {
+      return res.status(400).json({ error: 'Validation failed', details: errors });
+    }
+
+    try {
+      const collectionsCol = await getCollectionsCollection();
+      const scope = buildAccessScope(req.user);
+      const objectId = new ObjectId(id);
+
+      const existing = await collectionsCol.findOne({ ...scope, _id: objectId });
+      if (!existing) {
+        return res.status(404).json({ error: 'Collection request not found' });
+      }
+
+      if (
+        existing.status === COLLECTION_STATUSES.COLLECTED ||
+        existing.status === COLLECTION_STATUSES.COMPLETED
+      ) {
+        return res.status(400).json({
+          error: 'Collection has already been recorded for this request',
+        });
+      }
+
+      if (!RECORDABLE_STATUSES.has(existing.status)) {
+        return res.status(400).json({
+          error: `Cannot record collection for request in ${existing.status} status`,
+        });
+      }
+
+      const existingItemMap = new Map(
+        (existing.items || []).map((item) => [String(item.categoryId), item])
+      );
+
+      const unknownCategories = data.items.filter(
+        (item) => !existingItemMap.has(item.categoryId)
+      );
+      if (unknownCategories.length > 0) {
+        return res.status(400).json({
+          error: 'All recorded categories must belong to the collection request',
+        });
+      }
+
+      const submittedWeightMap = new Map(
+        data.items.map((item) => [item.categoryId, item.actualWeightKg])
+      );
+
+      let finalWeightKg = 0;
+      let finalFee = 0;
+
+      const updatedItems = (existing.items || []).map((item) => {
+        const catId = String(item.categoryId);
+        const actualWeightKg = submittedWeightMap.has(catId)
+          ? submittedWeightMap.get(catId)
+          : 0;
+        const finalAmount = Number((item.pricePerKg * actualWeightKg).toFixed(2));
+
+        finalWeightKg += actualWeightKg;
+        finalFee += finalAmount;
+
+        return {
+          ...item,
+          actualWeightKg,
+          finalAmount,
+        };
+      });
+
+      finalWeightKg = Number(finalWeightKg.toFixed(2));
+      finalFee = Number(finalFee.toFixed(2));
+
+      const now = new Date();
+      const updateFields = {
+        items: updatedItems,
+        finalWeightKg,
+        finalFee,
+        collectedAt: now,
+        collectedBy: req.user.id,
+        status: COLLECTION_STATUSES.COLLECTED,
+        updatedAt: now,
+      };
+      if (data.collectionNotes) {
+        updateFields.collectionNotes = data.collectionNotes;
+      }
+      if (data.proofUrl) {
+        updateFields.proofUrl = data.proofUrl;
+      }
+
+      const updated = await collectionsCol.findOneAndUpdate(
+        {
+          ...scope,
+          _id: objectId,
+          status: { $in: Array.from(RECORDABLE_STATUSES) },
+        },
+        { $set: updateFields },
+        { returnDocument: 'after' }
+      );
+
+      if (!updated) {
+        return res.status(400).json({ error: 'Collection request can no longer be recorded' });
+      }
+
+      return res.status(200).json({
+        message: 'Collection recorded',
+        collection: updated,
+      });
+    } catch (error) {
+      return res.status(500).json({ error: 'Failed to record collection' });
     }
   }
 );
