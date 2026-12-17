@@ -53,6 +53,12 @@ function initAuth() {
           defaultValue: 'customer',
           input: false,
         },
+        isActive: {
+          type: 'boolean',
+          required: false,
+          defaultValue: true,
+          input: false,
+        },
       },
     },
     plugins: [
