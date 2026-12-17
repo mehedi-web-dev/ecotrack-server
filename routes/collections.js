@@ -2,6 +2,7 @@ const express = require('express');
 const { ObjectId } = require('mongodb');
 const { ROLES, requireAuth, requireRole } = require('../middleware/auth');
 const { getCategoriesCollection, isValidObjectId } = require('../models/wasteCategory');
+const { findActiveServiceArea } = require('../models/serviceArea');
 const {
   COLLECTION_STATUSES,
   VALID_COLLECTION_STATUSES,
@@ -26,6 +27,13 @@ router.post('/', requireAuth, requireRole(ROLES.CUSTOMER), async (req, res) => {
   }
 
   try {
+    const activeArea = await findActiveServiceArea(data.serviceArea);
+    if (!activeArea) {
+      return res.status(400).json({
+        error: 'Selected service area is inactive or does not exist',
+      });
+    }
+
     const categoryIds = data.items.map((item) => new ObjectId(item.categoryId));
     const activeCategories = await getCategoriesCollection()
       .find({ _id: { $in: categoryIds }, isActive: true })
@@ -72,7 +80,8 @@ router.post('/', requireAuth, requireRole(ROLES.CUSTOMER), async (req, res) => {
         totalEstimatedWeightKg,
         estimatedFee,
         pickupAddress: data.pickupAddress,
-        serviceArea: data.serviceArea,
+        serviceAreaId: activeArea._id,
+        serviceArea: activeArea.name,
         preferredDate: data.preferredDate,
         timeSlot: data.timeSlot,
         instructions: data.instructions,

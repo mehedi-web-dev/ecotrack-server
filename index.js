@@ -7,6 +7,7 @@ const { initAuth, getTrustedOrigins } = require('./config/auth');
 const protectedRoutes = require('./routes/protected');
 const categoryRoutes = require('./routes/categories');
 const collectionRoutes = require('./routes/collections');
+const areaRoutes = require('./routes/areas');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -33,6 +34,7 @@ async function startServer() {
     app.use('/api/protected', protectedRoutes);
     app.use('/api/categories', categoryRoutes);
     app.use('/api/collections', collectionRoutes);
+    app.use('/api/areas', areaRoutes);
 
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
