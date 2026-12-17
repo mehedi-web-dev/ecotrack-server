@@ -5,6 +5,7 @@ const { toNodeHandler } = require('better-auth/node');
 const { connectDB } = require('./config/db');
 const { initAuth, getTrustedOrigins } = require('./config/auth');
 const protectedRoutes = require('./routes/protected');
+const categoryRoutes = require('./routes/categories');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -29,6 +30,7 @@ async function startServer() {
     app.all('/api/auth/{*splat}', toNodeHandler(auth));
     app.use(express.json());
     app.use('/api/protected', protectedRoutes);
+    app.use('/api/categories', categoryRoutes);
 
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
