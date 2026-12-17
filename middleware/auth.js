@@ -1,4 +1,6 @@
 const { createLocalJWKSet, jwtVerify } = require('jose');
+const { ObjectId } = require('mongodb');
+const { getDB } = require('../config/db');
 const { getAuth } = require('../config/auth');
 
 const ROLES = Object.freeze({
@@ -57,6 +59,19 @@ async function requireAuth(req, res, next) {
 
     if (!userId || typeof role !== 'string' || !VALID_ROLES.has(role)) {
       return res.status(403).json({ error: 'Forbidden: invalid user role' });
+    }
+
+    if (role === ROLES.OPERATOR) {
+      if (!ObjectId.isValid(String(userId))) {
+        return res.status(401).json({ error: 'Unauthorized: invalid user account' });
+      }
+      const userDoc = await getDB().collection('user').findOne(
+        { _id: new ObjectId(String(userId)) },
+        { projection: { role: 1, isActive: 1 } }
+      );
+      if (!userDoc || userDoc.role !== ROLES.OPERATOR || userDoc.isActive === false) {
+        return res.status(403).json({ error: 'Forbidden: operator account is deactivated' });
+      }
     }
 
     req.user = {

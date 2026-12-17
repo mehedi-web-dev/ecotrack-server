@@ -1,6 +1,8 @@
 const { betterAuth } = require('better-auth');
+const { APIError } = require('better-auth/api');
 const { mongodbAdapter } = require('better-auth/adapters/mongodb');
 const { jwt } = require('better-auth/plugins');
+const { ObjectId } = require('mongodb');
 const { getDB, getClient } = require('./db');
 
 let authInstance;
@@ -58,6 +60,29 @@ function initAuth() {
           required: false,
           defaultValue: true,
           input: false,
+        },
+      },
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => {
+            const userId = session && session.userId;
+            if (!userId || !ObjectId.isValid(String(userId))) {
+              return;
+            }
+
+            const userDoc = await db.collection('user').findOne(
+              { _id: new ObjectId(String(userId)) },
+              { projection: { role: 1, isActive: 1 } }
+            );
+
+            if (userDoc && userDoc.role === 'operator' && userDoc.isActive === false) {
+              throw new APIError('FORBIDDEN', {
+                message: 'Operator account is deactivated. Please contact an administrator.',
+              });
+            }
+          },
         },
       },
     },
