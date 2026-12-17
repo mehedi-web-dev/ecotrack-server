@@ -18,7 +18,7 @@ async function connectDB() {
 
   client = new MongoClient(uri);
   await client.connect();
-  db = client.db();
+  db = client.db('ecotrack');
   console.log('Connected to MongoDB');
   return db;
 }
