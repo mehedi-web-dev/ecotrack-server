@@ -34,6 +34,16 @@ function getDB() {
 }
 
 /**
+ * Returns the active MongoDB client instance.
+ */
+function getClient() {
+  if (!client) {
+    throw new Error('MongoClient not initialized. Call connectDB() first.');
+  }
+  return client;
+}
+
+/**
  * Closes the MongoDB client connection if open.
  */
 async function closeDB() {
@@ -44,4 +54,4 @@ async function closeDB() {
   }
 }
 
-module.exports = { connectDB, getDB, closeDB };
+module.exports = { connectDB, getDB, getClient, closeDB };

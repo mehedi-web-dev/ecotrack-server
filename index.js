@@ -1,13 +1,19 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const { toNodeHandler } = require('better-auth/node');
 const { connectDB } = require('./config/db');
+const { initAuth, getTrustedOrigins } = require('./config/auth');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(cors());
-app.use(express.json());
+app.use(
+  cors({
+    origin: getTrustedOrigins(),
+    credentials: true,
+  })
+);
 
 app.get('/api/health', (req, res) => {
   res.status(200).json({ status: 'ok' });
@@ -16,6 +22,12 @@ app.get('/api/health', (req, res) => {
 async function startServer() {
   try {
     await connectDB();
+    const auth = initAuth();
+
+    // Mount Better Auth handler before express.json() so raw request bodies are preserved.
+    app.all('/api/auth/{*splat}', toNodeHandler(auth));
+    app.use(express.json());
+
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });
