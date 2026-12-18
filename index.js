@@ -1,7 +1,8 @@
 require('dotenv').config();
+const crypto = require('node:crypto');
 const express = require('express');
 const cors = require('cors');
-const { connectDB } = require('./config/db');
+const { connectDB, getDB } = require('./config/db');
 const { initAuth, getAuth, getTrustedOrigins } = require('./config/auth');
 const protectedRoutes = require('./routes/protected');
 const categoryRoutes = require('./routes/categories');
@@ -50,10 +51,88 @@ app.get('/api/health', (req, res) => {
   res.status(200).json({ status: 'ok' });
 });
 
+// First-party OAuth handoff exchange for cross-site deployments where third-party cookies are blocked
+app.post('/api/auth/exchange-handoff', express.json(), async (req, res, next) => {
+  try {
+    await ensureInitialized();
+    const code = req.body && typeof req.body.code === 'string' ? req.body.code.trim() : '';
+    if (!code) {
+      return res.status(400).json({ error: 'Handoff code is required' });
+    }
+
+    const record = await getDB().collection('oauthHandoffs').findOneAndDelete({
+      code,
+      expiresAt: { $gt: new Date() },
+    });
+
+    if (!record || !Array.isArray(record.cookies) || record.cookies.length === 0) {
+      return res.status(401).json({ error: 'Invalid or expired handoff code' });
+    }
+
+    res.setHeader('Set-Cookie', record.cookies);
+    return res.status(200).json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 // Mount Better Auth handler and Stripe webhook before express.json() so raw request bodies are preserved.
 app.all('/api/auth/{*splat}', async (req, res, next) => {
   try {
     await ensureInitialized();
+
+    if (req.path.startsWith('/api/auth/callback/')) {
+      const origWriteHead = res.writeHead.bind(res);
+      const origEnd = res.end.bind(res);
+      let intercepted = false;
+      let pendingWriteHead = null;
+
+      res.writeHead = function patchedWriteHead(statusCode, statusMessage, headers) {
+        if (!intercepted && statusCode >= 300 && statusCode < 400) {
+          intercepted = true;
+          const location = res.getHeader('Location') || (headers && headers.location);
+          const rawSetCookie = res.getHeader('Set-Cookie');
+          const cookies = Array.isArray(rawSetCookie)
+            ? rawSetCookie
+            : rawSetCookie
+              ? [String(rawSetCookie)]
+              : [];
+
+          const hasSessionCookie = cookies.some((c) => c.includes('better-auth.session_token='));
+          if (location && hasSessionCookie) {
+            const code = crypto.randomBytes(24).toString('hex');
+            const targetUrl = new URL(String(location));
+            targetUrl.searchParams.set('code', code);
+
+            pendingWriteHead = getDB()
+              .collection('oauthHandoffs')
+              .insertOne({
+                code,
+                cookies,
+                expiresAt: new Date(Date.now() + 60_000),
+              })
+              .then(() => {
+                res.setHeader('Location', targetUrl.toString());
+                origWriteHead(statusCode, statusMessage, headers);
+              })
+              .catch(() => {
+                origWriteHead(statusCode, statusMessage, headers);
+              });
+            return res;
+          }
+        }
+        return origWriteHead(statusCode, statusMessage, headers);
+      };
+
+      res.end = function patchedEnd(...endArgs) {
+        if (pendingWriteHead) {
+          pendingWriteHead.then(() => origEnd(...endArgs));
+          return res;
+        }
+        return origEnd(...endArgs);
+      };
+    }
+
     return await nodeAuthHandler(req, res);
   } catch (err) {
     return next(err);
