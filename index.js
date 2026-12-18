@@ -16,6 +16,7 @@ const operatorRecyclingRoutes = require('./routes/operatorRecycling');
 const adminRecyclingRoutes = require('./routes/adminRecycling');
 const { paymentRouter, webhookHandler } = require('./routes/payments');
 const chatbotRoutes = require('./routes/chatbot');
+const uploadRoutes = require('./routes/uploads');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -52,6 +53,7 @@ async function startServer() {
     app.use('/api/admin/recycling', adminRecyclingRoutes);
     app.use('/api/payments', paymentRouter);
     app.use('/api/chatbot', chatbotRoutes);
+    app.use('/api/uploads', uploadRoutes);
 
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
