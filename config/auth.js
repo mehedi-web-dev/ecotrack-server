@@ -9,7 +9,7 @@ let authInstance;
 function getTrustedOrigins() {
   return (process.env.CLIENT_URL || 'http://localhost:3000')
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 }
 
@@ -37,7 +37,8 @@ async function initAuth() {
   const client = getClient();
   const googleClientId = process.env.GOOGLE_CLIENT_ID;
   const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  const baseURL = process.env.BETTER_AUTH_URL || `http://localhost:${process.env.PORT || 5000}`;
+  const rawBaseUrl = process.env.BETTER_AUTH_URL || `http://localhost:${process.env.PORT || 5000}`;
+  const baseURL = rawBaseUrl.trim().replace(/\/+$/, '');
   const isHttps = baseURL.startsWith('https://');
 
   authInstance = betterAuth({
