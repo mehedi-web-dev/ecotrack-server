@@ -70,7 +70,7 @@ paymentRouter.post(
 
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
-        payment_method_types: ['card'],
+        allowed_payment_method_types: ['card'],
         customer_email: req.user.email || undefined,
         line_items: [
           {
