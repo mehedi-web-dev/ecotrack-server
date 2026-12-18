@@ -92,7 +92,7 @@ router.post(
 
     let ai;
     try {
-      ai = getGeminiClient();
+      ai = await getGeminiClient();
     } catch (err) {
       return res.status(503).json({ error: 'AI assistant service is not configured' });
     }

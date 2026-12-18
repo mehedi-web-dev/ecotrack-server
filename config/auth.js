@@ -1,7 +1,3 @@
-const { betterAuth } = require('better-auth');
-const { APIError } = require('better-auth/api');
-const { mongodbAdapter } = require('better-auth/adapters/mongodb');
-const { jwt } = require('better-auth/plugins');
 const { ObjectId } = require('mongodb');
 const { getDB, getClient } = require('./db');
 
@@ -20,10 +16,22 @@ function getTrustedOrigins() {
 /**
  * Initializes and caches the Better Auth instance using the existing MongoDB connection.
  */
-function initAuth() {
+async function initAuth() {
   if (authInstance) {
     return authInstance;
   }
+
+  const [
+    { betterAuth },
+    { APIError },
+    { mongodbAdapter },
+    { jwt },
+  ] = await Promise.all([
+    import('better-auth'),
+    import('better-auth/api'),
+    import('better-auth/adapters/mongodb'),
+    import('better-auth/plugins'),
+  ]);
 
   const db = getDB();
   const client = getClient();

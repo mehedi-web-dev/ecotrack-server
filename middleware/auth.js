@@ -1,4 +1,3 @@
-const { createLocalJWKSet, jwtVerify } = require('jose');
 const { ObjectId } = require('mongodb');
 const { getDB } = require('../config/db');
 const { getAuth } = require('../config/auth');
@@ -15,6 +14,7 @@ let cachedJwkSet;
 
 async function getJwkSet(forceRefresh = false) {
   if (!cachedJwkSet || forceRefresh) {
+    const { createLocalJWKSet } = await import('jose');
     const auth = getAuth();
     const jwks = await auth.api.getJwks();
     cachedJwkSet = createLocalJWKSet(jwks);
@@ -26,6 +26,7 @@ async function getJwkSet(forceRefresh = false) {
  * Verifies a Better Auth JWT token using Better Auth's JWKS public keys.
  */
 async function verifyBearerToken(token) {
+  const { jwtVerify } = await import('jose');
   try {
     const jwkSet = await getJwkSet(false);
     return await jwtVerify(token, jwkSet);

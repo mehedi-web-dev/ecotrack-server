@@ -1,7 +1,6 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const { toNodeHandler } = require('better-auth/node');
 const { connectDB } = require('./config/db');
 const { initAuth, getAuth, getTrustedOrigins } = require('./config/auth');
 const protectedRoutes = require('./routes/protected');
@@ -22,14 +21,18 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 let initPromise;
+let nodeAuthHandler;
 
 async function ensureInitialized() {
   if (!initPromise) {
     initPromise = (async () => {
       await connectDB();
-      initAuth();
+      await initAuth();
+      const { toNodeHandler } = await import('better-auth/node');
+      nodeAuthHandler = toNodeHandler(getAuth());
     })().catch((err) => {
       initPromise = undefined;
+      nodeAuthHandler = undefined;
       throw err;
     });
   }
@@ -51,7 +54,7 @@ app.get('/api/health', (req, res) => {
 app.all('/api/auth/{*splat}', async (req, res, next) => {
   try {
     await ensureInitialized();
-    return await toNodeHandler(getAuth())(req, res);
+    return await nodeAuthHandler(req, res);
   } catch (err) {
     return next(err);
   }

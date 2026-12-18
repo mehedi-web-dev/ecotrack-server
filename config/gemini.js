@@ -1,5 +1,3 @@
-const { GoogleGenAI } = require('@google/genai');
-
 let geminiClient;
 
 const RECYCLING_SYSTEM_INSTRUCTION = [
@@ -10,7 +8,7 @@ const RECYCLING_SYSTEM_INSTRUCTION = [
   'If a question is unrelated to waste management, recycling, composting, or sustainable disposal, politely redirect the user back to those topics.',
 ].join(' ');
 
-function getGeminiClient() {
+async function getGeminiClient() {
   if (geminiClient) {
     return geminiClient;
   }
@@ -20,6 +18,7 @@ function getGeminiClient() {
     throw new Error('GEMINI_API_KEY environment variable is not configured');
   }
 
+  const { GoogleGenAI } = await import('@google/genai');
   geminiClient = new GoogleGenAI({ apiKey });
   return geminiClient;
 }
