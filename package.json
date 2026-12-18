@@ -9,6 +9,7 @@
   "keywords": [],
   "type": "commonjs",
   "dependencies": {
+    "@google/genai": "^3.11.1",
     "better-auth": "^1.7.30",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
