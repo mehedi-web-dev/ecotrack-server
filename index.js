@@ -14,6 +14,7 @@ const adminOperatorRoutes = require('./routes/adminOperators');
 const adminDashboardRoutes = require('./routes/adminDashboard');
 const operatorRecyclingRoutes = require('./routes/operatorRecycling');
 const adminRecyclingRoutes = require('./routes/adminRecycling');
+const { paymentRouter, webhookHandler } = require('./routes/payments');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -34,8 +35,9 @@ async function startServer() {
     await connectDB();
     const auth = initAuth();
 
-    // Mount Better Auth handler before express.json() so raw request bodies are preserved.
+    // Mount Better Auth handler and Stripe webhook before express.json() so raw request bodies are preserved.
     app.all('/api/auth/{*splat}', toNodeHandler(auth));
+    app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), webhookHandler);
     app.use(express.json());
     app.use('/api/protected', protectedRoutes);
     app.use('/api/categories', categoryRoutes);
@@ -47,6 +49,7 @@ async function startServer() {
     app.use('/api/admin/dashboard', adminDashboardRoutes);
     app.use('/api/operator/recycling', operatorRecyclingRoutes);
     app.use('/api/admin/recycling', adminRecyclingRoutes);
+    app.use('/api/payments', paymentRouter);
 
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
