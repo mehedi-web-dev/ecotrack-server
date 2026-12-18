@@ -29,14 +29,28 @@ function initAuth() {
   const client = getClient();
   const googleClientId = process.env.GOOGLE_CLIENT_ID;
   const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const baseURL = process.env.BETTER_AUTH_URL || `http://localhost:${process.env.PORT || 5000}`;
+  const isHttps = baseURL.startsWith('https://');
 
   authInstance = betterAuth({
     database: mongodbAdapter(db, { client }),
     secret: process.env.BETTER_AUTH_SECRET,
-    baseURL: process.env.BETTER_AUTH_URL || `http://localhost:${process.env.PORT || 5000}`,
+    baseURL,
     trustedOrigins: getTrustedOrigins(),
+    advanced: isHttps
+      ? {
+          defaultCookieAttributes: {
+            sameSite: 'none',
+            secure: true,
+          },
+        }
+      : undefined,
     emailAndPassword: {
       enabled: true,
+    },
+    account: {
+      storeStateStrategy: 'database',
+      skipStateCookieCheck: true,
     },
     socialProviders:
       googleClientId && googleClientSecret
