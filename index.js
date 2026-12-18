@@ -55,6 +55,13 @@ async function startServer() {
     app.use('/api/chatbot', chatbotRoutes);
     app.use('/api/uploads', uploadRoutes);
 
+    app.use((err, req, res, _next) => {
+      if (err && err.type === 'entity.parse.failed') {
+        return res.status(400).json({ error: 'Invalid JSON payload' });
+      }
+      return res.status(500).json({ error: 'Internal server error' });
+    });
+
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });
