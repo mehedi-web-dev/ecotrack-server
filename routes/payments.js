@@ -66,6 +66,12 @@ paymentRouter.post(
 
       const currency = getStripeCurrency();
       const amountCents = Math.round(collection.finalFee * 100);
+      if (currency === 'usd' && amountCents < 50) {
+        return res.status(400).json({
+          error: 'Minimum online payment amount for Stripe Checkout is $0.50 USD (50 cents)',
+        });
+      }
+
       const clientOrigin = getTrustedOrigins()[0] || 'http://localhost:3000';
 
       const session = await stripe.checkout.sessions.create({
@@ -101,6 +107,9 @@ paymentRouter.post(
         sessionId: session.id,
       });
     } catch (error) {
+      if (error && error.type === 'StripeInvalidRequestError') {
+        return res.status(400).json({ error: error.message || 'Invalid Stripe checkout request' });
+      }
       return res.status(500).json({ error: 'Failed to create checkout session' });
     }
   }
