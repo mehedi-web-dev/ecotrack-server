@@ -3,6 +3,7 @@ const { getDB } = require('../config/db');
 const { ROLES, requireAuth, requireRole } = require('../middleware/auth');
 const { getCategoriesCollection } = require('../models/wasteCategory');
 const { getAreasCollection } = require('../models/serviceArea');
+const { getPaymentsCollection } = require('../models/payment');
 const {
   COLLECTION_STATUSES,
   PAYMENT_STATUSES,
@@ -94,6 +95,7 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
     const categoriesCol = getCategoriesCollection();
     const areasCol = getAreasCollection();
     const collectionsCol = await getCollectionsCollection();
+    const paymentsCol = await getPaymentsCollection();
 
     const [
       totalCustomers,
@@ -102,6 +104,7 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
       activeCategories,
       totalServiceAreas,
       activeServiceAreas,
+      paymentAggResult,
       collectionAggResult,
     ] = await Promise.all([
       usersCol.countDocuments({ role: ROLES.CUSTOMER }),
@@ -110,6 +113,18 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
       categoriesCol.countDocuments({ isActive: true }),
       areasCol.countDocuments({}),
       areasCol.countDocuments({ isActive: true }),
+      paymentsCol
+        .aggregate([
+          { $match: { status: PAYMENT_STATUSES.PAID } },
+          {
+            $group: {
+              _id: null,
+              totalPaidRevenue: { $sum: { $ifNull: ['$amount', 0] } },
+              totalPaymentTransactions: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray(),
       collectionsCol
         .aggregate([
           {
@@ -154,6 +169,20 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
                         ],
                       },
                     },
+                    paidRequests: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $eq: ['$paymentStatus', PAYMENT_STATUSES.PAID] },
+                              { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
+                            ],
+                          },
+                          1,
+                          0,
+                        ],
+                      },
+                    },
                     totalEstimatedWeightKg: {
                       $sum: {
                         $cond: [
@@ -173,6 +202,60 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
                             ],
                           },
                           { $ifNull: ['$finalWeightKg', 0] },
+                          0,
+                        ],
+                      },
+                    },
+                    totalRecyclableWeightKg: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $in: [
+                              '$status',
+                              [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                            ],
+                          },
+                          {
+                            $ifNull: [
+                              '$totalRecyclableWeightKg',
+                              {
+                                $sum: {
+                                  $map: {
+                                    input: { $ifNull: ['$items', []] },
+                                    as: 'it',
+                                    in: { $ifNull: ['$$it.recyclableWeightKg', 0] },
+                                  },
+                                },
+                              },
+                            ],
+                          },
+                          0,
+                        ],
+                      },
+                    },
+                    totalNonRecyclableWeightKg: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $in: [
+                              '$status',
+                              [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                            ],
+                          },
+                          {
+                            $ifNull: [
+                              '$totalNonRecyclableWeightKg',
+                              {
+                                $sum: {
+                                  $map: {
+                                    input: { $ifNull: ['$items', []] },
+                                    as: 'it',
+                                    in: { $ifNull: ['$$it.nonRecyclableWeightKg', 0] },
+                                  },
+                                },
+                              },
+                            ],
+                          },
                           0,
                         ],
                       },
@@ -277,6 +360,20 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
                         ],
                       },
                     },
+                    paidRevenue: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $eq: ['$paymentStatus', PAYMENT_STATUSES.PAID] },
+                              { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
+                            ],
+                          },
+                          { $ifNull: ['$finalFee', 0] },
+                          0,
+                        ],
+                      },
+                    },
                   },
                 },
                 { $sort: { _id: 1 } },
@@ -292,6 +389,96 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
                     collectedWeightKg: { $round: ['$collectedWeightKg', 2] },
                     estimatedRevenue: { $round: ['$estimatedRevenue', 2] },
                     collectedRevenue: { $round: ['$collectedRevenue', 2] },
+                    paidRevenue: { $round: ['$paidRevenue', 2] },
+                  },
+                },
+              ],
+              categoryBreakdown: [
+                {
+                  $match: {
+                    status: { $in: [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED] },
+                  },
+                },
+                { $unwind: '$items' },
+                {
+                  $group: {
+                    _id: '$items.categoryName',
+                    collectedWeightKg: { $sum: { $ifNull: ['$items.actualWeightKg', 0] } },
+                    recyclableWeightKg: { $sum: { $ifNull: ['$items.recyclableWeightKg', 0] } },
+                    nonRecyclableWeightKg: { $sum: { $ifNull: ['$items.nonRecyclableWeightKg', 0] } },
+                    itemsCount: { $sum: 1 },
+                  },
+                },
+                { $sort: { collectedWeightKg: -1 } },
+                {
+                  $project: {
+                    _id: 0,
+                    categoryName: '$_id',
+                    collectedWeightKg: { $round: ['$collectedWeightKg', 2] },
+                    recyclableWeightKg: { $round: ['$recyclableWeightKg', 2] },
+                    nonRecyclableWeightKg: { $round: ['$nonRecyclableWeightKg', 2] },
+                    itemsCount: 1,
+                  },
+                },
+              ],
+              serviceAreaBreakdown: [
+                {
+                  $group: {
+                    _id: { $ifNull: ['$serviceArea', 'Unassigned'] },
+                    totalRequests: { $sum: 1 },
+                    collectedRequests: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $in: [
+                              '$status',
+                              [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                            ],
+                          },
+                          1,
+                          0,
+                        ],
+                      },
+                    },
+                    collectedWeightKg: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $in: [
+                              '$status',
+                              [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                            ],
+                          },
+                          { $ifNull: ['$finalWeightKg', 0] },
+                          0,
+                        ],
+                      },
+                    },
+                    paidRevenue: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $eq: ['$paymentStatus', PAYMENT_STATUSES.PAID] },
+                              { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
+                            ],
+                          },
+                          { $ifNull: ['$finalFee', 0] },
+                          0,
+                        ],
+                      },
+                    },
+                  },
+                },
+                { $sort: { totalRequests: -1 } },
+                {
+                  $project: {
+                    _id: 0,
+                    serviceArea: '$_id',
+                    totalRequests: 1,
+                    collectedRequests: 1,
+                    collectedWeightKg: { $round: ['$collectedWeightKg', 2] },
+                    paidRevenue: { $round: ['$paidRevenue', 2] },
                   },
                 },
               ],
@@ -303,6 +490,16 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
 
     const agg = collectionAggResult[0] || {};
     const s = (agg.summary && agg.summary[0]) || {};
+    const paySummary = (paymentAggResult && paymentAggResult[0]) || {};
+
+    const totalCollectedWeightKg = Number((s.totalCollectedWeightKg || 0).toFixed(2));
+    const totalRecyclableWeightKg = Number((s.totalRecyclableWeightKg || 0).toFixed(2));
+    const totalNonRecyclableWeightKg = Number((s.totalNonRecyclableWeightKg || 0).toFixed(2));
+    const overallRecyclableRate =
+      totalCollectedWeightKg > 0
+        ? Number(((totalRecyclableWeightKg / totalCollectedWeightKg) * 100).toFixed(2))
+        : 0;
+    const totalPaidRevenue = Number((paySummary.totalPaidRevenue || 0).toFixed(2));
 
     const stats = {
       totalCustomers,
@@ -316,10 +513,21 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
       completedRequests: s.completedRequests || 0,
       cancelledRequests: s.cancelledRequests || 0,
       totalEstimatedWeightKg: Number((s.totalEstimatedWeightKg || 0).toFixed(2)),
-      totalCollectedWeightKg: Number((s.totalCollectedWeightKg || 0).toFixed(2)),
+      totalCollectedWeightKg,
+      totalRecyclableWeightKg,
+      totalNonRecyclableWeightKg,
+      overallRecyclableRate,
       totalEstimatedRevenue: Number((s.totalEstimatedRevenue || 0).toFixed(2)),
       totalCollectedRevenue: Number((s.totalCollectedRevenue || 0).toFixed(2)),
+      totalPaidRevenue,
+      paidRequests: s.paidRequests || 0,
       unpaidRequests: s.unpaidRequests || 0,
+      paymentStats: {
+        paidRequests: s.paidRequests || 0,
+        unpaidRequests: s.unpaidRequests || 0,
+        totalPaidRevenue,
+        totalPaymentTransactions: paySummary.totalPaymentTransactions || 0,
+      },
       totalCategories,
       activeCategories,
       totalServiceAreas,
@@ -333,6 +541,8 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
         COMPLETED: s.completedRequests || 0,
         CANCELLED: s.cancelledRequests || 0,
       },
+      categoryBreakdown: agg.categoryBreakdown || [],
+      serviceAreaBreakdown: agg.serviceAreaBreakdown || [],
       recentRequests: agg.recentRequests || [],
       monthlyTrends: agg.monthlyTrends || [],
     };

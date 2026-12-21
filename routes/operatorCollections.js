@@ -116,57 +116,215 @@ router.get(
       const scope = buildAccessScope(req.user, req.query.operatorId);
       const collectionsCol = await getCollectionsCollection();
 
-      const [summary] = await collectionsCol
+      const [aggResult] = await collectionsCol
         .aggregate([
           { $match: scope },
           {
-            $group: {
-              _id: null,
-              totalRequests: { $sum: 1 },
-              requestedCount: {
-                $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.REQUESTED] }, 1, 0] },
-              },
-              approvedCount: {
-                $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.APPROVED] }, 1, 0] },
-              },
-              scheduledCount: {
-                $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.SCHEDULED] }, 1, 0] },
-              },
-              assignedCount: {
-                $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.ASSIGNED] }, 1, 0] },
-              },
-              collectedCount: {
-                $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.COLLECTED] }, 1, 0] },
-              },
-              completedCount: {
-                $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.COMPLETED] }, 1, 0] },
-              },
-              cancelledCount: {
-                $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.CANCELLED] }, 1, 0] },
-              },
-              totalEstimatedWeightKg: {
-                $sum: {
-                  $cond: [
-                    { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
-                    '$totalEstimatedWeightKg',
-                    0,
-                  ],
+            $facet: {
+              summary: [
+                {
+                  $group: {
+                    _id: null,
+                    totalRequests: { $sum: 1 },
+                    requestedCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.REQUESTED] }, 1, 0] },
+                    },
+                    approvedCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.APPROVED] }, 1, 0] },
+                    },
+                    scheduledCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.SCHEDULED] }, 1, 0] },
+                    },
+                    assignedCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.ASSIGNED] }, 1, 0] },
+                    },
+                    collectedCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.COLLECTED] }, 1, 0] },
+                    },
+                    completedCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.COMPLETED] }, 1, 0] },
+                    },
+                    cancelledCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.CANCELLED] }, 1, 0] },
+                    },
+                    totalEstimatedWeightKg: {
+                      $sum: {
+                        $cond: [
+                          { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
+                          { $ifNull: ['$totalEstimatedWeightKg', 0] },
+                          0,
+                        ],
+                      },
+                    },
+                    totalCollectedWeightKg: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $in: [
+                              '$status',
+                              [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                            ],
+                          },
+                          { $ifNull: ['$finalWeightKg', 0] },
+                          0,
+                        ],
+                      },
+                    },
+                    totalRecyclableWeightKg: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $in: [
+                              '$status',
+                              [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                            ],
+                          },
+                          {
+                            $ifNull: [
+                              '$totalRecyclableWeightKg',
+                              {
+                                $sum: {
+                                  $map: {
+                                    input: { $ifNull: ['$items', []] },
+                                    as: 'it',
+                                    in: { $ifNull: ['$$it.recyclableWeightKg', 0] },
+                                  },
+                                },
+                              },
+                            ],
+                          },
+                          0,
+                        ],
+                      },
+                    },
+                    totalNonRecyclableWeightKg: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $in: [
+                              '$status',
+                              [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                            ],
+                          },
+                          {
+                            $ifNull: [
+                              '$totalNonRecyclableWeightKg',
+                              {
+                                $sum: {
+                                  $map: {
+                                    input: { $ifNull: ['$items', []] },
+                                    as: 'it',
+                                    in: { $ifNull: ['$$it.nonRecyclableWeightKg', 0] },
+                                  },
+                                },
+                              },
+                            ],
+                          },
+                          0,
+                        ],
+                      },
+                    },
+                  },
                 },
-              },
+              ],
+              categoryBreakdown: [
+                {
+                  $match: {
+                    status: { $in: [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED] },
+                  },
+                },
+                { $unwind: '$items' },
+                {
+                  $group: {
+                    _id: '$items.categoryName',
+                    collectedWeightKg: { $sum: { $ifNull: ['$items.actualWeightKg', 0] } },
+                    recyclableWeightKg: { $sum: { $ifNull: ['$items.recyclableWeightKg', 0] } },
+                    nonRecyclableWeightKg: { $sum: { $ifNull: ['$items.nonRecyclableWeightKg', 0] } },
+                    itemsCount: { $sum: 1 },
+                  },
+                },
+                { $sort: { collectedWeightKg: -1 } },
+                {
+                  $project: {
+                    _id: 0,
+                    categoryName: '$_id',
+                    collectedWeightKg: { $round: ['$collectedWeightKg', 2] },
+                    recyclableWeightKg: { $round: ['$recyclableWeightKg', 2] },
+                    nonRecyclableWeightKg: { $round: ['$nonRecyclableWeightKg', 2] },
+                    itemsCount: 1,
+                  },
+                },
+              ],
+              monthlyTrends: [
+                { $match: { createdAt: { $type: 'date' } } },
+                {
+                  $group: {
+                    _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } },
+                    totalRequests: { $sum: 1 },
+                    completedRequests: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $in: [
+                              '$status',
+                              [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                            ],
+                          },
+                          1,
+                          0,
+                        ],
+                      },
+                    },
+                    collectedWeightKg: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $in: [
+                              '$status',
+                              [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                            ],
+                          },
+                          { $ifNull: ['$finalWeightKg', 0] },
+                          0,
+                        ],
+                      },
+                    },
+                  },
+                },
+                { $sort: { _id: 1 } },
+                { $limit: 12 },
+                {
+                  $project: {
+                    _id: 0,
+                    month: '$_id',
+                    totalRequests: 1,
+                    completedRequests: 1,
+                    collectedWeightKg: { $round: ['$collectedWeightKg', 2] },
+                  },
+                },
+              ],
             },
           },
         ])
         .toArray();
+
+      const agg = aggResult || {};
+      const summary = agg.summary && agg.summary[0];
 
       const stats = summary
         ? {
             totalRequests: summary.totalRequests,
             pendingPickups:
               summary.approvedCount + summary.scheduledCount + summary.assignedCount,
+            assignedRequests: summary.assignedCount,
+            scheduledRequests: summary.scheduledCount,
             collectedRequests: summary.collectedCount,
             completedRequests: summary.completedCount,
             cancelledRequests: summary.cancelledCount,
             totalEstimatedWeightKg: Number(summary.totalEstimatedWeightKg.toFixed(2)),
+            totalCollectedWeightKg: Number(summary.totalCollectedWeightKg.toFixed(2)),
+            totalRecyclableWeightKg: Number(summary.totalRecyclableWeightKg.toFixed(2)),
+            totalNonRecyclableWeightKg: Number(summary.totalNonRecyclableWeightKg.toFixed(2)),
             statusBreakdown: {
               REQUESTED: summary.requestedCount,
               APPROVED: summary.approvedCount,
@@ -176,14 +334,21 @@ router.get(
               COMPLETED: summary.completedCount,
               CANCELLED: summary.cancelledCount,
             },
+            categoryBreakdown: agg.categoryBreakdown || [],
+            monthlyTrends: agg.monthlyTrends || [],
           }
         : {
             totalRequests: 0,
             pendingPickups: 0,
+            assignedRequests: 0,
+            scheduledRequests: 0,
             collectedRequests: 0,
             completedRequests: 0,
             cancelledRequests: 0,
             totalEstimatedWeightKg: 0,
+            totalCollectedWeightKg: 0,
+            totalRecyclableWeightKg: 0,
+            totalNonRecyclableWeightKg: 0,
             statusBreakdown: {
               REQUESTED: 0,
               APPROVED: 0,
@@ -193,6 +358,8 @@ router.get(
               COMPLETED: 0,
               CANCELLED: 0,
             },
+            categoryBreakdown: [],
+            monthlyTrends: [],
           };
 
       return res.status(200).json({ stats });
