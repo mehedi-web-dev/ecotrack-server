@@ -19,6 +19,7 @@ const chatbotRoutes = require('./routes/chatbot');
 const uploadRoutes = require('./routes/uploads');
 const serviceRoutes = require('./routes/services');
 const notificationRoutes = require('./routes/notifications');
+const profileRoutes = require('./routes/profile');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -179,6 +180,7 @@ app.use('/api/chatbot', chatbotRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/services', serviceRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/profile', profileRoutes);
 
 app.use((err, req, res, _next) => {
   if (err && err.type === 'entity.parse.failed') {

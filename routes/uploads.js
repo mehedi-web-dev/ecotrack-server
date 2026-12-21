@@ -19,6 +19,10 @@ const PURPOSE_CONFIG = {
     allowedRoles: new Set([ROLES.OPERATOR, ROLES.ADMIN]),
     folder: (role) => `ecotrack/${role}/proofs`,
   },
+  profile: {
+    allowedRoles: new Set([ROLES.CUSTOMER, ROLES.OPERATOR, ROLES.ADMIN]),
+    folder: (role) => `ecotrack/${role}/profiles`,
+  },
   general: {
     allowedRoles: new Set([ROLES.CUSTOMER, ROLES.OPERATOR, ROLES.ADMIN]),
     folder: (role) => `ecotrack/${role}/general`,
@@ -98,15 +102,57 @@ function handleSingleImageUpload(req, res, next) {
   });
 }
 
+async function uploadValidatedImage(buffer, user, purpose) {
+  const detectedType = detectImageType(buffer);
+  if (!detectedType || !ALLOWED_MIME_TYPES.has(detectedType)) {
+    const err = new Error('Invalid image content. Only JPEG, PNG, and WebP are allowed');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const purposeRule = PURPOSE_CONFIG[purpose];
+  if (!purposeRule) {
+    const err = new Error('Invalid upload purpose');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (!purposeRule.allowedRoles.has(user.role)) {
+    const err = new Error('Forbidden: insufficient permissions for this upload purpose');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  try {
+    getCloudinaryClient();
+  } catch {
+    const err = new Error('Image upload service is not configured');
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const folder = purposeRule.folder(user.role);
+  const publicId = `${purpose}-${user.id}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+
+  try {
+    return await uploadImageBuffer(buffer, {
+      folder,
+      public_id: publicId,
+      resource_type: 'image',
+      overwrite: false,
+      unique_filename: false,
+    });
+  } catch {
+    const err = new Error('Failed to upload image to storage');
+    err.statusCode = 502;
+    throw err;
+  }
+}
+
 // Authenticated users: upload a single JPEG, PNG, or WebP image to Cloudinary
 router.post('/image', requireAuth, handleSingleImageUpload, async (req, res) => {
   if (!req.file || !req.file.buffer) {
     return res.status(400).json({ error: 'Image file is required in the "image" field' });
-  }
-
-  const detectedType = detectImageType(req.file.buffer);
-  if (!detectedType || !ALLOWED_MIME_TYPES.has(detectedType)) {
-    return res.status(400).json({ error: 'Invalid image content. Only JPEG, PNG, and WebP are allowed' });
   }
 
   const rawPurpose =
@@ -114,33 +160,9 @@ router.post('/image', requireAuth, handleSingleImageUpload, async (req, res) => 
       ? req.body.purpose.trim().toLowerCase()
       : 'general';
   const purpose = rawPurpose || 'general';
-  const purposeRule = PURPOSE_CONFIG[purpose];
-
-  if (!purposeRule) {
-    return res.status(400).json({ error: 'Invalid upload purpose' });
-  }
-
-  if (!purposeRule.allowedRoles.has(req.user.role)) {
-    return res.status(403).json({ error: 'Forbidden: insufficient permissions for this upload purpose' });
-  }
 
   try {
-    getCloudinaryClient();
-  } catch (err) {
-    return res.status(503).json({ error: 'Image upload service is not configured' });
-  }
-
-  try {
-    const folder = purposeRule.folder(req.user.role);
-    const publicId = `${purpose}-${req.user.id}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-
-    const result = await uploadImageBuffer(req.file.buffer, {
-      folder,
-      public_id: publicId,
-      resource_type: 'image',
-      overwrite: false,
-      unique_filename: false,
-    });
+    const result = await uploadValidatedImage(req.file.buffer, req.user, purpose);
 
     return res.status(201).json({
       url: result.secure_url,
@@ -151,8 +173,13 @@ router.post('/image', requireAuth, handleSingleImageUpload, async (req, res) => 
       bytes: result.bytes,
     });
   } catch (error) {
-    return res.status(502).json({ error: 'Failed to upload image to storage' });
+    return res.status(error.statusCode || 502).json({
+      error: error.message || 'Failed to upload image to storage',
+    });
   }
 });
+
+router.handleSingleImageUpload = handleSingleImageUpload;
+router.uploadValidatedImage = uploadValidatedImage;
 
 module.exports = router;
