@@ -1,6 +1,7 @@
 const { ObjectId } = require('mongodb');
 const { ROLES } = require('../middleware/auth');
 const { isValidObjectId } = require('../models/wasteCategory');
+const { NOTIFICATION_TYPES, createNotification, notifyAdmins } = require('../models/notification');
 const {
   RECYCLING_STATUSES,
   VALID_RECYCLING_STATUSES,
@@ -343,11 +344,31 @@ async function updateRecyclingStatus(req, res, { allowRevertToPending, scopeByOp
       return res.status(400).json({ error: 'Recycling status could not be updated' });
     }
 
+    const overallStatus = computeOverallProcessingStatus(updated.items);
+    if (overallStatus === RECYCLING_STATUSES.PROCESSED) {
+      await createNotification({
+        userId: updated.customerId,
+        type: NOTIFICATION_TYPES.RECYCLING_COMPLETED,
+        title: 'Recycling Completed',
+        message: `All waste items for ${updated.requestNumber} have been processed for recycling.`,
+        relatedRequestId: updated._id,
+        dedupeKey: `recy-cust-${updated._id}`,
+      });
+
+      await notifyAdmins({
+        type: NOTIFICATION_TYPES.RECYCLING_COMPLETED,
+        title: 'Recycling Processing Completed',
+        message: `All waste items for ${updated.requestNumber} are now marked PROCESSED.`,
+        relatedRequestId: updated._id,
+        dedupeKeyPrefix: `recy-adm-${updated._id}`,
+      });
+    }
+
     return res.status(200).json({
       message: 'Recycling status updated',
       record: {
         ...updated,
-        recyclingStatus: computeOverallProcessingStatus(updated.items),
+        recyclingStatus: overallStatus,
       },
     });
   } catch (error) {

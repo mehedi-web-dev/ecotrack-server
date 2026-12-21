@@ -3,6 +3,7 @@ const { ObjectId } = require('mongodb');
 const { getDB } = require('../config/db');
 const { ROLES, requireAuth, requireRole } = require('../middleware/auth');
 const { isValidObjectId } = require('../models/wasteCategory');
+const { NOTIFICATION_TYPES, createNotification } = require('../models/notification');
 const {
   COLLECTION_STATUSES,
   VALID_COLLECTION_STATUSES,
@@ -310,6 +311,19 @@ router.patch('/:id/status', requireAuth, requireRole(ROLES.ADMIN), async (req, r
       return res.status(400).json({ error: 'Collection request status could not be updated' });
     }
 
+    await createNotification({
+      userId: updated.customerId,
+      type: isApproval
+        ? NOTIFICATION_TYPES.COLLECTION_APPROVED
+        : NOTIFICATION_TYPES.COLLECTION_REJECTED,
+      title: isApproval ? 'Collection Request Approved' : 'Collection Request Rejected',
+      message: isApproval
+        ? `Your collection request ${updated.requestNumber} has been approved.`
+        : `Your collection request ${updated.requestNumber} was rejected: ${rejectionReason}`,
+      relatedRequestId: updated._id,
+      dedupeKey: `req-status-${updated._id}-${updated.status}`,
+    });
+
     return res.status(200).json({
       message: isApproval ? 'Collection request approved' : 'Collection request rejected',
       collection: updated,
@@ -380,6 +394,15 @@ router.patch('/:id/assign', requireAuth, requireRole(ROLES.ADMIN), async (req, r
     if (!updated) {
       return res.status(400).json({ error: 'Collection request could not be assigned' });
     }
+
+    await createNotification({
+      userId: updated.assignedOperatorId,
+      type: NOTIFICATION_TYPES.OPERATOR_ASSIGNED,
+      title: 'New Pickup Assignment',
+      message: `You have been assigned to collection request ${updated.requestNumber}.`,
+      relatedRequestId: updated._id,
+      dedupeKey: `req-assigned-${updated._id}-${updated.assignedOperatorId}-${now.getTime()}`,
+    });
 
     return res.status(200).json({
       message: 'Operator assigned',

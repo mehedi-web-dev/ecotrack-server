@@ -11,6 +11,7 @@ const {
   getCollectionsCollection,
 } = require('../models/collectionRequest');
 const { getPaymentsCollection } = require('../models/payment');
+const { NOTIFICATION_TYPES, createNotification } = require('../models/notification');
 
 const paymentRouter = express.Router();
 
@@ -270,6 +271,26 @@ async function webhookHandler(req, res) {
         return res.status(200).json({ received: true, duplicate: true });
       }
       throw insertErr;
+    }
+
+    await createNotification({
+      userId: customerId,
+      type: NOTIFICATION_TYPES.PAYMENT_COMPLETED,
+      title: 'Payment Completed',
+      message: `Payment of $${collection.finalFee.toFixed(2)} for ${collection.requestNumber} was confirmed.`,
+      relatedRequestId: collection._id,
+      dedupeKey: `pay-cust-${collection._id}`,
+    });
+
+    if (collection.assignedOperatorId) {
+      await createNotification({
+        userId: String(collection.assignedOperatorId),
+        type: NOTIFICATION_TYPES.PAYMENT_COMPLETED,
+        title: 'Customer Payment Confirmed',
+        message: `Payment for assigned collection ${collection.requestNumber} has been completed.`,
+        relatedRequestId: collection._id,
+        dedupeKey: `pay-op-${collection._id}`,
+      });
     }
 
     return res.status(200).json({ received: true });

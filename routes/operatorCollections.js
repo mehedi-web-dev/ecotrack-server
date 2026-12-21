@@ -2,6 +2,7 @@ const express = require('express');
 const { ObjectId } = require('mongodb');
 const { ROLES, requireAuth, requireRole } = require('../middleware/auth');
 const { isValidObjectId } = require('../models/wasteCategory');
+const { NOTIFICATION_TYPES, createNotification } = require('../models/notification');
 const {
   COLLECTION_STATUSES,
   VALID_COLLECTION_STATUSES,
@@ -363,6 +364,15 @@ router.patch(
         return res.status(400).json({ error: 'Collection request can no longer be scheduled' });
       }
 
+      await createNotification({
+        userId: updated.customerId,
+        type: NOTIFICATION_TYPES.PICKUP_SCHEDULED,
+        title: 'Pickup Scheduled',
+        message: `Your pickup for ${updated.requestNumber} is scheduled for ${data.scheduledDate.toISOString().slice(0, 10)} (${data.scheduledTimeSlot}).`,
+        relatedRequestId: updated._id,
+        dedupeKey: `req-scheduled-${updated._id}-${now.getTime()}`,
+      });
+
       return res.status(200).json({
         message: 'Pickup scheduled',
         collection: updated,
@@ -485,6 +495,15 @@ router.patch(
       if (!updated) {
         return res.status(400).json({ error: 'Collection request can no longer be recorded' });
       }
+
+      await createNotification({
+        userId: updated.customerId,
+        type: NOTIFICATION_TYPES.WASTE_COLLECTED,
+        title: 'Waste Collected',
+        message: `Your waste for ${updated.requestNumber} (${finalWeightKg} kg) has been collected. Final fee: $${finalFee.toFixed(2)}.`,
+        relatedRequestId: updated._id,
+        dedupeKey: `req-collected-${updated._id}`,
+      });
 
       return res.status(200).json({
         message: 'Collection recorded',

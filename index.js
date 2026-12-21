@@ -18,6 +18,7 @@ const { paymentRouter, webhookHandler } = require('./routes/payments');
 const chatbotRoutes = require('./routes/chatbot');
 const uploadRoutes = require('./routes/uploads');
 const serviceRoutes = require('./routes/services');
+const notificationRoutes = require('./routes/notifications');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -177,6 +178,7 @@ app.use('/api/payments', paymentRouter);
 app.use('/api/chatbot', chatbotRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/services', serviceRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 app.use((err, req, res, _next) => {
   if (err && err.type === 'entity.parse.failed') {

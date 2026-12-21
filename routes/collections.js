@@ -3,6 +3,7 @@ const { ObjectId } = require('mongodb');
 const { ROLES, requireAuth, requireRole } = require('../middleware/auth');
 const { getCategoriesCollection, isValidObjectId } = require('../models/wasteCategory');
 const { findActiveServiceArea } = require('../models/serviceArea');
+const { NOTIFICATION_TYPES, notifyAdmins } = require('../models/notification');
 const {
   COLLECTION_STATUSES,
   VALID_COLLECTION_STATUSES,
@@ -93,6 +94,13 @@ router.post('/', requireAuth, requireRole(ROLES.CUSTOMER), async (req, res) => {
 
       try {
         const result = await collectionsCol.insertOne(doc);
+        await notifyAdmins({
+          type: NOTIFICATION_TYPES.COLLECTION_REQUESTED,
+          title: 'New Collection Request',
+          message: `Collection request ${doc.requestNumber} was submitted for ${doc.serviceArea}.`,
+          relatedRequestId: result.insertedId,
+          dedupeKeyPrefix: `req-created-${result.insertedId}`,
+        });
         return res.status(201).json({
           message: 'Collection request created',
           collection: { _id: result.insertedId, ...doc },
