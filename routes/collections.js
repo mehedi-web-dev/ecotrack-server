@@ -4,12 +4,14 @@ const { ROLES, requireAuth, requireRole } = require('../middleware/auth');
 const { getCategoriesCollection, isValidObjectId } = require('../models/wasteCategory');
 const { findActiveServiceArea } = require('../models/serviceArea');
 const { NOTIFICATION_TYPES, notifyAdmins } = require('../models/notification');
+const { normalizeRecyclingItems, computeRecyclingSummary } = require('../utils/recycling');
 const {
   COLLECTION_STATUSES,
   VALID_COLLECTION_STATUSES,
   CANCELLABLE_STATUSES,
   PAYMENT_STATUSES,
   VALID_PAYMENT_STATUSES,
+  RECYCLING_ELIGIBLE_STATUSES,
   getCollectionsCollection,
   generateRequestNumber,
   validateCreateCollectionInput,
@@ -324,6 +326,54 @@ router.get('/my/:id', requireAuth, requireRole(ROLES.CUSTOMER), async (req, res)
     return res.status(200).json({ collection });
   } catch (error) {
     return res.status(500).json({ error: 'Failed to fetch collection request' });
+  }
+});
+
+// Customer: get recycling summary for own collected/completed collection request
+router.get('/my/:id/recycling', requireAuth, requireRole(ROLES.CUSTOMER), async (req, res) => {
+  const { id } = req.params;
+  if (!isValidObjectId(id)) {
+    return res.status(400).json({ error: 'Invalid collection request ID' });
+  }
+
+  try {
+    const collectionsCol = await getCollectionsCollection();
+    const collection = await collectionsCol.findOne({
+      _id: new ObjectId(id),
+      customerId: req.user.id,
+    });
+
+    if (!collection) {
+      return res.status(404).json({ error: 'Collection request not found' });
+    }
+
+    if (!RECYCLING_ELIGIBLE_STATUSES.has(collection.status)) {
+      return res.status(400).json({
+        error: `Recycling summary is not available for requests in ${collection.status} status`,
+      });
+    }
+
+    const items = normalizeRecyclingItems(collection.items);
+    const recyclingSummary = computeRecyclingSummary(items);
+
+    return res.status(200).json({
+      requestId: collection._id,
+      requestNumber: collection.requestNumber,
+      status: collection.status,
+      recyclingSummary,
+      items: items.map((item) => ({
+        categoryId: item.categoryId,
+        categoryName: item.categoryName,
+        actualWeightKg: item.actualWeightKg ?? 0,
+        recyclableWeightKg: item.recyclableWeightKg,
+        nonRecyclableWeightKg: item.nonRecyclableWeightKg,
+        processingStatus: item.processingStatus,
+        processingNotes: item.processingNotes,
+        processedAt: item.processedAt,
+      })),
+    });
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to fetch recycling summary' });
   }
 });
 

@@ -458,7 +458,12 @@ router.patch(
           ...item,
           actualWeightKg,
           finalAmount,
+          recyclableWeightKg: item.recyclableWeightKg ?? 0,
+          nonRecyclableWeightKg: item.nonRecyclableWeightKg ?? 0,
           processingStatus: item.processingStatus || RECYCLING_STATUSES.PENDING,
+          processingNotes: item.processingNotes || '',
+          processedAt: item.processedAt || null,
+          processedBy: item.processedBy || null,
         };
       });
 

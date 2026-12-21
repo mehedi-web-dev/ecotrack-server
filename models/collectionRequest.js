@@ -356,10 +356,55 @@ function validateRecyclingUpdateInput(body) {
         processingNotes = item.processingNotes.trim();
       }
 
+      const hasRecyclable = item.recyclableWeightKg !== undefined;
+      const hasNonRecyclable = item.nonRecyclableWeightKg !== undefined;
+
+      if (processingStatus === RECYCLING_STATUSES.PROCESSED && (!hasRecyclable || !hasNonRecyclable)) {
+        errors.push(
+          `items[${index}] requires both recyclableWeightKg and nonRecyclableWeightKg when marking PROCESSED`
+        );
+        return;
+      }
+
+      let recyclableWeightKg;
+      let nonRecyclableWeightKg;
+
+      if (hasRecyclable || hasNonRecyclable) {
+        if (!hasRecyclable || !hasNonRecyclable) {
+          errors.push(
+            `items[${index}] must provide both recyclableWeightKg and nonRecyclableWeightKg together`
+          );
+          return;
+        }
+
+        if (
+          typeof item.recyclableWeightKg !== 'number' ||
+          !Number.isFinite(item.recyclableWeightKg) ||
+          item.recyclableWeightKg < 0
+        ) {
+          errors.push(`items[${index}].recyclableWeightKg must be a non-negative number`);
+          return;
+        }
+
+        if (
+          typeof item.nonRecyclableWeightKg !== 'number' ||
+          !Number.isFinite(item.nonRecyclableWeightKg) ||
+          item.nonRecyclableWeightKg < 0
+        ) {
+          errors.push(`items[${index}].nonRecyclableWeightKg must be a non-negative number`);
+          return;
+        }
+
+        recyclableWeightKg = Number(item.recyclableWeightKg.toFixed(2));
+        nonRecyclableWeightKg = Number(item.nonRecyclableWeightKg.toFixed(2));
+      }
+
       normalizedItems.push({
         categoryId: rawId,
         processingStatus,
         processingNotes,
+        recyclableWeightKg,
+        nonRecyclableWeightKg,
       });
     });
   }

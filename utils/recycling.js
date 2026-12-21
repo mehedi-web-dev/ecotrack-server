@@ -91,7 +91,12 @@ function buildUserLookupStages() {
 function normalizeRecyclingItems(items = []) {
   return items.map((item) => ({
     ...item,
+    recyclableWeightKg: item.recyclableWeightKg ?? 0,
+    nonRecyclableWeightKg: item.nonRecyclableWeightKg ?? 0,
     processingStatus: item.processingStatus || RECYCLING_STATUSES.PENDING,
+    processingNotes: item.processingNotes || '',
+    processedAt: item.processedAt || null,
+    processedBy: item.processedBy || null,
   }));
 }
 
@@ -103,6 +108,42 @@ function computeOverallProcessingStatus(items = []) {
     (item) => (item.processingStatus || RECYCLING_STATUSES.PENDING) === RECYCLING_STATUSES.PROCESSED
   );
   return allProcessed ? RECYCLING_STATUSES.PROCESSED : RECYCLING_STATUSES.PENDING;
+}
+
+function computeRecyclingSummary(items = []) {
+  const normalized = normalizeRecyclingItems(items);
+  let totalCollectedWeightKg = 0;
+  let totalRecyclableWeightKg = 0;
+  let totalNonRecyclableWeightKg = 0;
+  let processedItemsCount = 0;
+
+  for (const item of normalized) {
+    totalCollectedWeightKg += Number(item.actualWeightKg || 0);
+    totalRecyclableWeightKg += Number(item.recyclableWeightKg || 0);
+    totalNonRecyclableWeightKg += Number(item.nonRecyclableWeightKg || 0);
+    if (item.processingStatus === RECYCLING_STATUSES.PROCESSED) {
+      processedItemsCount += 1;
+    }
+  }
+
+  totalCollectedWeightKg = Number(totalCollectedWeightKg.toFixed(2));
+  totalRecyclableWeightKg = Number(totalRecyclableWeightKg.toFixed(2));
+  totalNonRecyclableWeightKg = Number(totalNonRecyclableWeightKg.toFixed(2));
+
+  const recyclableRatePercent =
+    totalCollectedWeightKg > 0
+      ? Number(((totalRecyclableWeightKg / totalCollectedWeightKg) * 100).toFixed(2))
+      : 0;
+
+  return {
+    recyclingStatus: computeOverallProcessingStatus(normalized),
+    totalItemsCount: normalized.length,
+    processedItemsCount,
+    totalCollectedWeightKg,
+    totalRecyclableWeightKg,
+    totalNonRecyclableWeightKg,
+    recyclableRatePercent,
+  };
 }
 
 /**
@@ -202,10 +243,12 @@ async function listRecyclingRequests(req, res, { scopeByOperator }) {
     const rawRecords = result ? result.records : [];
     const records = rawRecords.map((record) => {
       const items = normalizeRecyclingItems(record.items);
+      const recyclingSummary = computeRecyclingSummary(items);
       return {
         ...record,
         items,
-        recyclingStatus: computeOverallProcessingStatus(items),
+        recyclingStatus: recyclingSummary.recyclingStatus,
+        recyclingSummary,
       };
     });
 
@@ -291,6 +334,23 @@ async function updateRecyclingStatus(req, res, { allowRevertToPending, scopeByOp
       }
     }
 
+    const WEIGHT_TOLERANCE = 0.01;
+    for (const submitted of data.items) {
+      const current = existingItemMap.get(submitted.categoryId);
+      const actualWeightKg = Number(current.actualWeightKg || 0);
+      if (
+        submitted.recyclableWeightKg !== undefined &&
+        submitted.nonRecyclableWeightKg !== undefined
+      ) {
+        const sum = submitted.recyclableWeightKg + submitted.nonRecyclableWeightKg;
+        if (Math.abs(sum - actualWeightKg) > WEIGHT_TOLERANCE) {
+          return res.status(400).json({
+            error: `Recyclable and non-recyclable weights for ${current.categoryName} must equal actual collected weight (${actualWeightKg} kg)`,
+          });
+        }
+      }
+    }
+
     const submittedMap = new Map(data.items.map((item) => [item.categoryId, item]));
     const now = new Date();
 
@@ -300,7 +360,12 @@ async function updateRecyclingStatus(req, res, { allowRevertToPending, scopeByOp
       if (!submitted) {
         return {
           ...item,
+          recyclableWeightKg: item.recyclableWeightKg ?? 0,
+          nonRecyclableWeightKg: item.nonRecyclableWeightKg ?? 0,
           processingStatus: item.processingStatus || RECYCLING_STATUSES.PENDING,
+          processingNotes: item.processingNotes || '',
+          processedAt: item.processedAt || null,
+          processedBy: item.processedBy || null,
         };
       }
 
@@ -312,19 +377,29 @@ async function updateRecyclingStatus(req, res, { allowRevertToPending, scopeByOp
       };
 
       if (submitted.processingStatus === RECYCLING_STATUSES.PROCESSED) {
+        nextItem.recyclableWeightKg = submitted.recyclableWeightKg;
+        nextItem.nonRecyclableWeightKg = submitted.nonRecyclableWeightKg;
         nextItem.processedAt = now;
         nextItem.processedBy = req.user.id;
       } else {
+        nextItem.recyclableWeightKg =
+          submitted.recyclableWeightKg !== undefined ? submitted.recyclableWeightKg : 0;
+        nextItem.nonRecyclableWeightKg =
+          submitted.nonRecyclableWeightKg !== undefined ? submitted.nonRecyclableWeightKg : 0;
         nextItem.processedAt = null;
         nextItem.processedBy = null;
       }
 
       if (submitted.processingNotes) {
         nextItem.processingNotes = submitted.processingNotes;
+      } else if (nextItem.processingNotes === undefined) {
+        nextItem.processingNotes = '';
       }
 
       return nextItem;
     });
+
+    const summary = computeRecyclingSummary(updatedItems);
 
     const updated = await collectionsCol.findOneAndUpdate(
       {
@@ -334,6 +409,9 @@ async function updateRecyclingStatus(req, res, { allowRevertToPending, scopeByOp
       {
         $set: {
           items: updatedItems,
+          totalRecyclableWeightKg: summary.totalRecyclableWeightKg,
+          totalNonRecyclableWeightKg: summary.totalNonRecyclableWeightKg,
+          recyclingStatus: summary.recyclingStatus,
           updatedAt: now,
         },
       },
@@ -344,7 +422,7 @@ async function updateRecyclingStatus(req, res, { allowRevertToPending, scopeByOp
       return res.status(400).json({ error: 'Recycling status could not be updated' });
     }
 
-    const overallStatus = computeOverallProcessingStatus(updated.items);
+    const overallStatus = summary.recyclingStatus;
     if (overallStatus === RECYCLING_STATUSES.PROCESSED) {
       await createNotification({
         userId: updated.customerId,
@@ -369,6 +447,7 @@ async function updateRecyclingStatus(req, res, { allowRevertToPending, scopeByOp
       record: {
         ...updated,
         recyclingStatus: overallStatus,
+        recyclingSummary: summary,
       },
     });
   } catch (error) {
@@ -379,4 +458,6 @@ async function updateRecyclingStatus(req, res, { allowRevertToPending, scopeByOp
 module.exports = {
   listRecyclingRequests,
   updateRecyclingStatus,
+  normalizeRecyclingItems,
+  computeRecyclingSummary,
 };
