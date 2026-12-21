@@ -3,6 +3,7 @@ const { ObjectId } = require('mongodb');
 const { ROLES, requireAuth, requireRole } = require('../middleware/auth');
 const { getCategoriesCollection, isValidObjectId } = require('../models/wasteCategory');
 const { findActiveServiceArea } = require('../models/serviceArea');
+const { getPaymentsCollection } = require('../models/payment');
 const { NOTIFICATION_TYPES, notifyAdmins } = require('../models/notification');
 const { normalizeRecyclingItems, computeRecyclingSummary } = require('../utils/recycling');
 const {
@@ -190,75 +191,161 @@ router.get('/my', requireAuth, requireRole(ROLES.CUSTOMER), async (req, res) => 
 // Customer: dashboard statistics computed only from own records — must come before /my/:id
 router.get('/my/stats', requireAuth, requireRole(ROLES.CUSTOMER), async (req, res) => {
   try {
-    const collectionsCol = await getCollectionsCollection();
-    const [summary] = await collectionsCol
-      .aggregate([
-        { $match: { customerId: req.user.id } },
-        {
-          $group: {
-            _id: null,
-            totalRequests: { $sum: 1 },
-            requestedCount: {
-              $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.REQUESTED] }, 1, 0] },
-            },
-            approvedCount: {
-              $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.APPROVED] }, 1, 0] },
-            },
-            scheduledCount: {
-              $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.SCHEDULED] }, 1, 0] },
-            },
-            assignedCount: {
-              $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.ASSIGNED] }, 1, 0] },
-            },
-            collectedCount: {
-              $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.COLLECTED] }, 1, 0] },
-            },
-            completedRequests: {
-              $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.COMPLETED] }, 1, 0] },
-            },
-            cancelledRequests: {
-              $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.CANCELLED] }, 1, 0] },
-            },
-            unpaidRequests: {
-              $sum: {
-                $cond: [
-                  {
-                    $and: [
-                      { $eq: ['$paymentStatus', PAYMENT_STATUSES.UNPAID] },
-                      { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
-                    ],
+    const [collectionsCol, paymentsCol] = await Promise.all([
+      getCollectionsCollection(),
+      getPaymentsCollection(),
+    ]);
+
+    const [collectionAggResult, paymentAggResult] = await Promise.all([
+      collectionsCol
+        .aggregate([
+          { $match: { customerId: req.user.id } },
+          {
+            $facet: {
+              summary: [
+                {
+                  $group: {
+                    _id: null,
+                    totalRequests: { $sum: 1 },
+                    requestedCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.REQUESTED] }, 1, 0] },
+                    },
+                    approvedCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.APPROVED] }, 1, 0] },
+                    },
+                    scheduledCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.SCHEDULED] }, 1, 0] },
+                    },
+                    assignedCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.ASSIGNED] }, 1, 0] },
+                    },
+                    collectedCount: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.COLLECTED] }, 1, 0] },
+                    },
+                    completedRequests: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.COMPLETED] }, 1, 0] },
+                    },
+                    cancelledRequests: {
+                      $sum: { $cond: [{ $eq: ['$status', COLLECTION_STATUSES.CANCELLED] }, 1, 0] },
+                    },
+                    unpaidRequests: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $eq: ['$paymentStatus', PAYMENT_STATUSES.UNPAID] },
+                              { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
+                            ],
+                          },
+                          1,
+                          0,
+                        ],
+                      },
+                    },
+                    totalEstimatedWeightKg: {
+                      $sum: {
+                        $cond: [
+                          { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
+                          { $ifNull: ['$totalEstimatedWeightKg', 0] },
+                          0,
+                        ],
+                      },
+                    },
+                    totalCollectedWeightKg: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $in: [
+                              '$status',
+                              [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                            ],
+                          },
+                          {
+                            $let: {
+                              vars: {
+                                itemActualWeight: {
+                                  $sum: {
+                                    $map: {
+                                      input: { $ifNull: ['$items', []] },
+                                      as: 'item',
+                                      in: { $ifNull: ['$$item.actualWeightKg', 0] },
+                                    },
+                                  },
+                                },
+                              },
+                              in: {
+                                $cond: [
+                                  { $gt: ['$$itemActualWeight', 0] },
+                                  '$$itemActualWeight',
+                                  { $ifNull: ['$finalWeightKg', 0] },
+                                ],
+                              },
+                            },
+                          },
+                          0,
+                        ],
+                      },
+                    },
+                    totalEstimatedFee: {
+                      $sum: {
+                        $cond: [
+                          { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
+                          { $ifNull: ['$estimatedFee', 0] },
+                          0,
+                        ],
+                      },
+                    },
                   },
-                  1,
-                  0,
-                ],
-              },
-            },
-            totalEstimatedWeightKg: {
-              $sum: {
-                $cond: [
-                  { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
-                  '$totalEstimatedWeightKg',
-                  0,
-                ],
-              },
-            },
-            totalEstimatedFee: {
-              $sum: {
-                $cond: [
-                  { $ne: ['$status', COLLECTION_STATUSES.CANCELLED] },
-                  '$estimatedFee',
-                  0,
-                ],
-              },
+                },
+              ],
+              recentRequests: [
+                { $sort: { createdAt: -1 } },
+                { $limit: 5 },
+                {
+                  $project: {
+                    requestNumber: 1,
+                    serviceArea: 1,
+                    status: 1,
+                    paymentStatus: 1,
+                    preferredDate: 1,
+                    timeSlot: 1,
+                    totalEstimatedWeightKg: 1,
+                    finalWeightKg: 1,
+                    estimatedFee: 1,
+                    finalFee: 1,
+                    createdAt: 1,
+                    updatedAt: 1,
+                    collectedAt: 1,
+                  },
+                },
+              ],
             },
           },
-        },
-      ])
-      .toArray();
+        ])
+        .toArray(),
+      paymentsCol
+        .aggregate([
+          { $match: { customerId: req.user.id, status: PAYMENT_STATUSES.PAID } },
+          {
+            $group: {
+              _id: null,
+              totalAmountPaid: { $sum: { $ifNull: ['$amount', 0] } },
+            },
+          },
+        ])
+        .toArray(),
+    ]);
+
+    const agg = collectionAggResult[0] || {};
+    const summary = (agg.summary && agg.summary[0]) || null;
+    const paySummary = (paymentAggResult && paymentAggResult[0]) || null;
+    const totalAmountPaid = Number(((paySummary && paySummary.totalAmountPaid) || 0).toFixed(2));
 
     const stats = summary
       ? {
           totalRequests: summary.totalRequests,
+          pendingRequests: summary.requestedCount,
+          scheduledPickups: summary.scheduledCount,
           activeRequests:
             summary.requestedCount +
             summary.approvedCount +
@@ -266,10 +353,13 @@ router.get('/my/stats', requireAuth, requireRole(ROLES.CUSTOMER), async (req, re
             summary.assignedCount +
             summary.collectedCount,
           completedRequests: summary.completedRequests,
+          completedCollections: summary.completedRequests,
           cancelledRequests: summary.cancelledRequests,
           unpaidRequests: summary.unpaidRequests,
-          totalEstimatedWeightKg: Number(summary.totalEstimatedWeightKg.toFixed(2)),
-          totalEstimatedFee: Number(summary.totalEstimatedFee.toFixed(2)),
+          totalEstimatedWeightKg: Number((summary.totalEstimatedWeightKg || 0).toFixed(2)),
+          totalCollectedWeightKg: Number((summary.totalCollectedWeightKg || 0).toFixed(2)),
+          totalEstimatedFee: Number((summary.totalEstimatedFee || 0).toFixed(2)),
+          totalAmountPaid,
           statusBreakdown: {
             REQUESTED: summary.requestedCount,
             APPROVED: summary.approvedCount,
@@ -279,15 +369,21 @@ router.get('/my/stats', requireAuth, requireRole(ROLES.CUSTOMER), async (req, re
             COMPLETED: summary.completedRequests,
             CANCELLED: summary.cancelledRequests,
           },
+          recentRequests: agg.recentRequests || [],
         }
       : {
           totalRequests: 0,
+          pendingRequests: 0,
+          scheduledPickups: 0,
           activeRequests: 0,
           completedRequests: 0,
+          completedCollections: 0,
           cancelledRequests: 0,
           unpaidRequests: 0,
           totalEstimatedWeightKg: 0,
+          totalCollectedWeightKg: 0,
           totalEstimatedFee: 0,
+          totalAmountPaid,
           statusBreakdown: {
             REQUESTED: 0,
             APPROVED: 0,
@@ -297,6 +393,7 @@ router.get('/my/stats', requireAuth, requireRole(ROLES.CUSTOMER), async (req, re
             COMPLETED: 0,
             CANCELLED: 0,
           },
+          recentRequests: [],
         };
 
     return res.status(200).json({ stats });
