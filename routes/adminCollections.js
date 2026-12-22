@@ -349,7 +349,7 @@ router.patch('/:id/assign', requireAuth, requireRole(ROLES.ADMIN), async (req, r
   try {
     const db = getDB();
     const operator = await db.collection('user').findOne(
-      { _id: new ObjectId(operatorId), role: ROLES.OPERATOR },
+      { _id: new ObjectId(operatorId), role: ROLES.OPERATOR, isActive: { $ne: false } },
       { projection: { _id: 1, name: 1, email: 1, role: 1 } }
     );
 
