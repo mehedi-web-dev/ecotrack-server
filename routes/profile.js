@@ -3,6 +3,7 @@ const { ObjectId } = require('mongodb');
 const { getDB } = require('../config/db');
 const { ROLES, requireAuth, requireRole } = require('../middleware/auth');
 const uploadRoutes = require('./uploads');
+const { validatePhoneNumber } = require('../utils/phone');
 
 const router = express.Router();
 
@@ -10,6 +11,7 @@ const SAFE_USER_PROJECTION = {
   _id: 1,
   name: 1,
   email: 1,
+  phone: 1,
   role: 1,
   image: 1,
   isActive: 1,
@@ -23,6 +25,7 @@ function formatUserProfile(doc) {
     id: doc._id.toString(),
     name: doc.name,
     email: doc.email,
+    phone: doc.phone || null,
     role: doc.role,
     image: doc.image || null,
     isActive: doc.isActive !== false,
@@ -151,6 +154,14 @@ router.patch(
           return res.status(400).json({ error: parsedImage.error });
         }
         updates.image = parsedImage.image;
+      }
+
+      if (body.phone !== undefined) {
+        const phoneCheck = validatePhoneNumber(body.phone, { required: true });
+        if (!phoneCheck.valid) {
+          return res.status(400).json({ error: phoneCheck.error });
+        }
+        updates.phone = phoneCheck.phone;
       }
 
       if (Object.keys(updates).length === 0) {

@@ -5,6 +5,7 @@ const { getAuth } = require('../config/auth');
 const { ROLES, requireAuth, requireRole } = require('../middleware/auth');
 const { isValidObjectId } = require('../models/wasteCategory');
 const { escapeRegex } = require('../models/collectionRequest');
+const { validatePhoneNumber } = require('../utils/phone');
 
 const router = express.Router();
 
@@ -15,6 +16,7 @@ function formatSafeOperator(doc) {
     id: String(doc._id),
     name: doc.name,
     email: doc.email,
+    phone: doc.phone || null,
     role: doc.role,
   };
   if (doc.isActive !== undefined) {
@@ -33,7 +35,7 @@ router.get('/', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => {
 
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
       const regex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
-      query.$or = [{ name: regex }, { email: regex }];
+      query.$or = [{ name: regex }, { email: regex }, { phone: regex }];
     }
 
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
@@ -48,6 +50,7 @@ router.get('/', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => {
             _id: 1,
             name: 1,
             email: 1,
+            phone: 1,
             role: 1,
             isActive: 1,
             status: 1,
@@ -98,6 +101,11 @@ router.post('/', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => {
     errors.push('password is required and must be at least 8 characters');
   }
 
+  const phoneCheck = validatePhoneNumber(body.phone, { required: true });
+  if (!phoneCheck.valid) {
+    errors.push(phoneCheck.error);
+  }
+
   if (errors.length > 0) {
     return res.status(400).json({ error: 'Validation failed', details: errors });
   }
@@ -116,7 +124,7 @@ router.post('/', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => {
 
     const auth = getAuth();
     const signUpResult = await auth.api.signUpEmail({
-      body: { name, email, password },
+      body: { name, email, password, phone: phoneCheck.phone },
     });
 
     if (!signUpResult || !signUpResult.user || !signUpResult.user.id) {
@@ -130,12 +138,13 @@ router.post('/', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => {
         $set: {
           role: ROLES.OPERATOR,
           isActive: true,
+          phone: phoneCheck.phone,
           updatedAt: new Date(),
         },
       },
       {
         returnDocument: 'after',
-        projection: { _id: 1, name: 1, email: 1, role: 1, isActive: 1 },
+        projection: { _id: 1, name: 1, email: 1, phone: 1, role: 1, isActive: 1 },
       }
     );
 

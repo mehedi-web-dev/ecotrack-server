@@ -1,5 +1,6 @@
 const { ObjectId } = require('mongodb');
 const { getDB, getClient } = require('./db');
+const { validatePhoneNumber } = require('../utils/phone');
 
 let authInstance;
 
@@ -23,7 +24,7 @@ async function initAuth() {
 
   const [
     { betterAuth },
-    { APIError },
+    { APIError, createAuthMiddleware },
     { mongodbAdapter },
     { jwt },
   ] = await Promise.all([
@@ -84,9 +85,51 @@ async function initAuth() {
           defaultValue: true,
           input: false,
         },
+        phone: {
+          type: 'string',
+          required: false,
+          input: true,
+        },
       },
     },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/sign-up/email') {
+          const body = ctx.body && typeof ctx.body === 'object' ? ctx.body : {};
+          const phoneCheck = validatePhoneNumber(body.phone, { required: true });
+          if (!phoneCheck.valid) {
+            throw new APIError('BAD_REQUEST', {
+              message: phoneCheck.error,
+            });
+          }
+          ctx.body = {
+            ...body,
+            phone: phoneCheck.phone,
+          };
+        }
+      }),
+    },
     databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            if (user && user.phone !== undefined && user.phone !== null && user.phone !== '') {
+              const phoneCheck = validatePhoneNumber(user.phone, { required: false });
+              if (!phoneCheck.valid) {
+                throw new APIError('BAD_REQUEST', {
+                  message: phoneCheck.error,
+                });
+              }
+              return {
+                data: {
+                  ...user,
+                  phone: phoneCheck.phone,
+                },
+              };
+            }
+          },
+        },
+      },
       session: {
         create: {
           before: async (session) => {
