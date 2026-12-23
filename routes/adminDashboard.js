@@ -7,6 +7,7 @@ const { getPaymentsCollection } = require('../models/payment');
 const {
   COLLECTION_STATUSES,
   PAYMENT_STATUSES,
+  RECYCLING_STATUSES,
   getCollectionsCollection,
 } = require('../models/collectionRequest');
 
@@ -482,6 +483,94 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
                   },
                 },
               ],
+              recyclingPerformance: [
+                {
+                  $match: {
+                    status: {
+                      $in: [COLLECTION_STATUSES.COLLECTED, COLLECTION_STATUSES.COMPLETED],
+                    },
+                  },
+                },
+                {
+                  $addFields: {
+                    _itemsArray: { $ifNull: ['$items', []] },
+                  },
+                },
+                {
+                  $addFields: {
+                    _processedItemsCount: {
+                      $size: {
+                        $filter: {
+                          input: '$_itemsArray',
+                          as: 'it',
+                          cond: { $eq: ['$$it.processingStatus', RECYCLING_STATUSES.PROCESSED] },
+                        },
+                      },
+                    },
+                    _totalItemsCount: { $size: '$_itemsArray' },
+                  },
+                },
+                {
+                  $group: {
+                    _id: null,
+                    totalEligibleRequests: { $sum: 1 },
+                    processedRequests: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $or: [
+                              { $eq: ['$recyclingStatus', RECYCLING_STATUSES.PROCESSED] },
+                              {
+                                $and: [
+                                  { $gt: ['$_totalItemsCount', 0] },
+                                  { $eq: ['$_processedItemsCount', '$_totalItemsCount'] },
+                                ],
+                              },
+                            ],
+                          },
+                          1,
+                          0,
+                        ],
+                      },
+                    },
+                    totalItems: { $sum: '$_totalItemsCount' },
+                    processedItems: { $sum: '$_processedItemsCount' },
+                    totalCollectedWeightKg: { $sum: { $ifNull: ['$finalWeightKg', 0] } },
+                    totalRecyclableWeightKg: {
+                      $sum: {
+                        $ifNull: [
+                          '$totalRecyclableWeightKg',
+                          {
+                            $sum: {
+                              $map: {
+                                input: '$_itemsArray',
+                                as: 'it',
+                                in: { $ifNull: ['$$it.recyclableWeightKg', 0] },
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                    totalNonRecyclableWeightKg: {
+                      $sum: {
+                        $ifNull: [
+                          '$totalNonRecyclableWeightKg',
+                          {
+                            $sum: {
+                              $map: {
+                                input: '$_itemsArray',
+                                as: 'it',
+                                in: { $ifNull: ['$$it.nonRecyclableWeightKg', 0] },
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  },
+                },
+              ],
             },
           },
         ])
@@ -491,6 +580,7 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
     const agg = collectionAggResult[0] || {};
     const s = (agg.summary && agg.summary[0]) || {};
     const paySummary = (paymentAggResult && paymentAggResult[0]) || {};
+    const recPerf = (agg.recyclingPerformance && agg.recyclingPerformance[0]) || {};
 
     const totalCollectedWeightKg = Number((s.totalCollectedWeightKg || 0).toFixed(2));
     const totalRecyclableWeightKg = Number((s.totalRecyclableWeightKg || 0).toFixed(2));
@@ -500,6 +590,14 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
         ? Number(((totalRecyclableWeightKg / totalCollectedWeightKg) * 100).toFixed(2))
         : 0;
     const totalPaidRevenue = Number((paySummary.totalPaidRevenue || 0).toFixed(2));
+
+    const recTotalEligible = recPerf.totalEligibleRequests || 0;
+    const recProcessedRequests = recPerf.processedRequests || 0;
+    const recTotalItems = recPerf.totalItems || 0;
+    const recProcessedItems = recPerf.processedItems || 0;
+    const recCollectedKg = Number((recPerf.totalCollectedWeightKg || 0).toFixed(2));
+    const recRecyclableKg = Number((recPerf.totalRecyclableWeightKg || 0).toFixed(2));
+    const recNonRecyclableKg = Number((recPerf.totalNonRecyclableWeightKg || 0).toFixed(2));
 
     const stats = {
       totalCustomers,
@@ -543,6 +641,25 @@ router.get('/stats', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => 
       },
       categoryBreakdown: agg.categoryBreakdown || [],
       serviceAreaBreakdown: agg.serviceAreaBreakdown || [],
+      recyclingPerformance: {
+        totalEligibleRequests: recTotalEligible,
+        processedRequests: recProcessedRequests,
+        pendingRequests: Math.max(0, recTotalEligible - recProcessedRequests),
+        completionRatePercent:
+          recTotalEligible > 0
+            ? Number(((recProcessedRequests / recTotalEligible) * 100).toFixed(2))
+            : 0,
+        totalItems: recTotalItems,
+        processedItems: recProcessedItems,
+        pendingItems: Math.max(0, recTotalItems - recProcessedItems),
+        totalCollectedWeightKg: recCollectedKg,
+        totalRecyclableWeightKg: recRecyclableKg,
+        totalNonRecyclableWeightKg: recNonRecyclableKg,
+        recyclableRatePercent:
+          recCollectedKg > 0
+            ? Number(((recRecyclableKg / recCollectedKg) * 100).toFixed(2))
+            : 0,
+      },
       recentRequests: agg.recentRequests || [],
       monthlyTrends: agg.monthlyTrends || [],
     };
