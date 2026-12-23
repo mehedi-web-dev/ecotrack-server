@@ -2,9 +2,11 @@ const express = require('express');
 const { ROLES, requireAuth, requireRole } = require('../middleware/auth');
 const {
   RECYCLING_SYSTEM_INSTRUCTION,
+  buildSystemInstruction,
   getGeminiClient,
   getGeminiModel,
 } = require('../config/gemini');
+const { getCategoriesCollection } = require('../models/wasteCategory');
 
 const router = express.Router();
 
@@ -98,6 +100,20 @@ router.post(
     }
 
     try {
+      let activeCategories = [];
+      try {
+        activeCategories = await getCategoriesCollection()
+          .find(
+            { isActive: true },
+            { projection: { _id: 0, name: 1, description: 1, acceptedWaste: 1, pricePerKg: 1 } }
+          )
+          .sort({ name: 1 })
+          .limit(30)
+          .toArray();
+      } catch {
+        activeCategories = [];
+      }
+
       const model = getGeminiModel();
       const contents = [
         ...data.history,
@@ -108,7 +124,7 @@ router.post(
         model,
         contents,
         config: {
-          systemInstruction: RECYCLING_SYSTEM_INSTRUCTION,
+          systemInstruction: buildSystemInstruction(activeCategories),
           maxOutputTokens: 512,
           temperature: 0.4,
         },
