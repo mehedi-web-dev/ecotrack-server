@@ -1,81 +1,211 @@
 # EcoTrack Server
 
-Backend API for **EcoTrack**, a smart waste collection, recycling, and sustainability management platform supporting Customer, Operator, and Admin workflows.
+### Smart Waste Collection & Recycling Platform — Backend API
 
-## Tech Stack
+EcoTrack Server is the backend application powering EcoTrack, a smart waste collection and recycling management platform. It provides secure APIs for authentication, collection management, payment processing, recycling operations, notifications, and dashboard analytics.
 
-- **Runtime & Framework**: Node.js, Express 5
-- **Database**: MongoDB (official `mongodb` Node.js driver)
-- **Authentication & RBAC**: Better Auth (email/password, Google OAuth, JWT/JWKS)
-- **Payments**: Stripe Checkout & signed webhooks (`stripe`)
-- **AI Assistant**: Google Gemini (`@google/genai`)
-- **Media Storage**: Cloudinary (`cloudinary`, `multer`)
-- **Deployment**: Vercel (`@vercel/node`)
+## Live API
 
-## Setup Instructions
+**Production Backend:**  
+https://ecotrack-server-nine.vercel.app/
 
-1. **Install dependencies**:
-   ```bash
-   npm install
-   ```
+**Frontend Application:**  
+https://ecotrack-five-kohl.vercel.app/
 
-2. **Configure environment variables**:
-   Copy `.env.example` to `.env` and fill in your values:
-   ```bash
-   cp .env.example .env
-   ```
+## Features
 
-3. **Run the development server**:
-   ```bash
-   node index.js
-   ```
-   The server listens on `process.env.PORT || 5000` and exposes `GET /api/health`.
+### Authentication & Authorization
+- Better Auth authentication.
+- JWT-based API authorization.
+- Role-based access control.
+- Three user roles: Admin, Operator, and Customer.
+- Protected API endpoints.
+- Resource ownership validation.
+- Operator account activation and deactivation.
 
-4. **Bootstrap an initial Admin account (local CLI)**:
-   ```bash
-   node scripts/create-admin.js
-   ```
+### Collection Management
+- Customer waste collection requests.
+- Multiple waste categories per request.
+- Service area validation.
+- Administrative approval and rejection.
+- Operator assignment and reassignment.
+- Pickup scheduling.
+- Actual waste weight recording.
+- Automatic final collection fee calculation.
 
-## Environment Variables
+### Payment Integration
+- Stripe Checkout integration.
+- Server-side payment verification.
+- Secure webhook signature validation.
+- Duplicate transaction prevention.
+- Payment history management.
+- Payment status tracking.
 
-Required variable names (documented in `.env.example`):
+### Recycling Management
+- Recyclable waste weight recording.
+- Non-recyclable waste weight recording.
+- Actual weight validation.
+- Recycling processing status management.
+- Customer recycling summaries.
+- Recycling analytics.
 
-- `PORT` — Server port (defaults to `5000` locally)
-- `MONGODB_URI` — MongoDB connection string (`ecotrack` database)
-- `BETTER_AUTH_SECRET` — Secret key used by Better Auth
-- `BETTER_AUTH_URL` — Public base URL of the backend server
-- `CLIENT_URL` — Comma-separated allowed frontend origin(s) for CORS and Better Auth trusted origins
-- `GOOGLE_CLIENT_ID` — Google OAuth client ID
-- `GOOGLE_CLIENT_SECRET` — Google OAuth client secret
-- `STRIPE_SECRET_KEY` — Stripe test-mode secret key
-- `STRIPE_WEBHOOK_SECRET` — Stripe webhook signing secret
-- `GEMINI_API_KEY` — Google Gemini API key
-- `CLOUDINARY_CLOUD_NAME` — Cloudinary cloud name
-- `CLOUDINARY_API_KEY` — Cloudinary API key
-- `CLOUDINARY_API_SECRET` — Cloudinary API secret
+### Dashboard Analytics
+- Customer collection statistics.
+- Operator collection performance.
+- Admin dashboard statistics.
+- Category-wise waste distribution.
+- Monthly collection trends.
+- Payment and revenue analytics.
+- Service area statistics.
 
-## API Overview
+### Additional Features
+- Google Gemini AI recycling assistant.
+- Cloudinary image upload integration.
+- MongoDB-backed notifications.
+- User profile management.
+- Phone number validation.
+- Secure error handling.
 
-- **Health**: `GET /api/health`
-- **Authentication (Better Auth)**: `/api/auth/*` (email/password sign-up & sign-in, Google OAuth, session, JWT token & JWKS)
-- **Profile**: `GET /api/profile`, `PATCH /api/profile`, `PATCH /api/profile/image`, `POST /api/profile/image`
-- **Public Catalog**: `GET /api/categories`, `GET /api/areas`, `GET /api/services`
-- **Customer Collections & Recycling**: `POST /api/collections`, `GET /api/collections/my`, `GET /api/collections/my/stats`, `GET /api/collections/my/:id`, `GET /api/collections/my/:id/recycling`, `PATCH /api/collections/my/:id/cancel`
-- **Operator Operations**: `GET /api/operator/collections/stats`, `GET /api/operator/collections`, `GET /api/operator/collections/:id`, `PATCH /api/operator/collections/:id/schedule`, `PATCH /api/operator/collections/:id/record`, `GET /api/operator/recycling`, `PATCH /api/operator/recycling/:requestId`
-- **Admin Management**:
-  - Categories: `GET /api/categories/admin`, `POST /api/categories`, `PATCH /api/categories/:id`, `DELETE /api/categories/:id`
-  - Service Areas: `GET /api/areas/admin`, `POST /api/areas`, `PATCH /api/areas/:id`, `DELETE /api/areas/:id`
-  - Services: `GET /api/services/admin`, `POST /api/services`, `PATCH /api/services/:id`, `DELETE /api/services/:id`
-  - Collections & Recycling: `GET /api/admin/collections`, `GET /api/admin/collections/:id`, `PATCH /api/admin/collections/:id/status`, `PATCH /api/admin/collections/:id/assign`, `GET /api/admin/recycling`, `PATCH /api/admin/recycling/:requestId`
-  - Operators & Dashboard: `GET /api/admin/operators`, `POST /api/admin/operators`, `PATCH /api/admin/operators/:id/status`, `GET /api/admin/dashboard/stats`
-- **Payments (Stripe)**: `POST /api/payments/create-checkout-session`, `GET /api/payments/my`, `POST /api/payments/webhook`
-- **Notifications**: `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/:id/read`, `PATCH /api/notifications/read-all`
-- **Chatbot & Uploads**: `POST /api/chatbot`, `POST /api/uploads/image`
+## Technology Stack
+
+| Technology | Purpose |
+|---|---|
+| Node.js | Backend runtime |
+| Express.js | REST API framework |
+| MongoDB | Database |
+| Better Auth | Authentication |
+| JWT | API authorization |
+| Stripe | Payment processing |
+| Google Gemini | AI assistant |
+| Cloudinary | Image hosting |
+| Vercel | Deployment |
+
+## Project Structure
+
+```text
+ecotrack-server/
+├── config/
+├── middleware/
+├── models/
+├── routes/
+├── scripts/
+├── utils/
+├── .env.example
+├── .gitignore
+├── index.js
+├── package.json
+├── vercel.json
+└── README.md
+```
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js
+- npm
+- MongoDB database access
+- Required integration credentials for local development
+
+### Installation
+
+Clone the repository:
+
+```bash
+git clone https://github.com/mehedi-web-dev/ecotrack-server.git
+```
+
+Navigate to the project directory:
+
+```bash
+cd ecotrack-server
+```
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Create a local environment file:
+
+```bash
+cp .env.example .env
+```
+
+Configure the required environment variables using your own authorized credentials.
+
+**Never commit your actual `.env` file or share secret values.**
+
+### Run Locally
+
+Start the backend server:
+
+```bash
+npm start
+```
+
+The local server uses the configured port from the environment.
+
+## API Health Check
+
+**Endpoint:**
+
+```http
+GET /api/health
+```
+
+This endpoint checks whether the backend application is running.
+
+## API Modules
+
+| Module | Description |
+|---|---|
+| Authentication | Registration, login, sessions |
+| Categories | Waste category management |
+| Areas | Service area management |
+| Collections | Customer collection requests |
+| Admin Collections | Administrative request management |
+| Operator Collections | Assigned collection operations |
+| Recycling | Waste processing and weight breakdown |
+| Payments | Stripe payment processing |
+| Notifications | In-app notifications |
+| Profile | User profile management |
+| Uploads | Secure image uploads |
+| Chatbot | AI recycling assistant |
+| Dashboard | Role-based analytics |
+
+## Security
+
+EcoTrack Server follows security-focused development practices:
+
+- JWT verification for protected API requests.
+- Role-based authorization.
+- Customer and operator resource ownership checks.
+- Server-side payment verification.
+- Stripe webhook signature validation.
+- Duplicate payment prevention.
+- Image type and file size validation.
+- Backend input validation.
+- Protected user profile updates.
+- Environment-based secret management.
 
 ## Deployment
 
-The server is configured for Vercel Serverless Functions via `vercel.json` routing all requests to `index.js`:
+The backend is deployed on Vercel.
 
-- Set all required environment variables in the Vercel project settings (using production frontend/backend URLs for `CLIENT_URL` and `BETTER_AUTH_URL`, never `localhost`).
-- Configure the Stripe webhook endpoint to `POST <BETTER_AUTH_URL>/api/payments/webhook` listening for `checkout.session.completed`.
-- Configure Google OAuth authorized redirect URI to `<BETTER_AUTH_URL>/api/auth/callback/google`.
+**Production API:**  
+https://ecotrack-server-nine.vercel.app/
+
+Configure production environment variables securely through the hosting provider's environment settings.
+
+Do not expose credentials, API keys, database connection strings, or other sensitive information.
+
+## Related Repository
+
+**Frontend:**  
+https://github.com/mehedi-web-dev/ecotrack
+
+## License
+
+This project was developed as an educational full-stack web development assignment.
